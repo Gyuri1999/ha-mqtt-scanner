@@ -6,7 +6,7 @@
 #  (Από το 2026 τα "add-ons" λέγονται "apps" στο Home Assistant.)
 
 name: "MQTT Scanner"                 # Όνομα που φαίνεται στο κατάστημα εφαρμογών
-version: "1.1.0"                     # Αν το αλλάξεις, το HA δείχνει "Update"
+version: "1.1.1"                     # Αν το αλλάξεις, το HA δείχνει "Update"
 slug: "mqtt_scanner"                 # Μοναδικό id (μόνο πεζά, _ )
 description: "Σκανάρει το MQTT, δείχνει τι έρχεται από LoRa / Zigbee και φτιάχνει αυτόματα οντότητες και dashboard"
 

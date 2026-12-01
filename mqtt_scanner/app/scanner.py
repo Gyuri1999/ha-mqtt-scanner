@@ -133,6 +133,11 @@ def announce(client, topic, key, value, source):
     if numeric:
         # Αριθμός -> το HA κρατάει ιστορικό και φτιάχνει γράφημα
         config["state_class"] = "measurement"
+        # Μονάδα μέτρησης από το όνομα του πεδίου, όπου είναι προφανής
+        k = (key or last_part).lower()
+        for words, unit in ((("pct", "percent", "humidity"), "%"), (("rssi",), "dBm"), (("snr",), "dB")):
+            if any(w in k for w in words):
+                config["unit_of_measurement"] = unit
 
     disc_topic = f"{DISCOVERY_PREFIX}/sensor/{uid}/config"
     client.publish(disc_topic, json.dumps(config), retain=True)

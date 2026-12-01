@@ -60,15 +60,19 @@ def icon_for(name):
 
 
 def label_for(e):
-    """'home/lora/water' + 'pct' -> 'water pct'"""
+    """'home/lora/water' + 'pct' -> 'water pct'.  Όταν το πεδίο δεν λέει
+    κάτι παραπάνω ('led' + 'led', 'flame' + 'state') μένει μόνο το 'led'."""
     last = e["topic"].split("/")[-1]
-    return f"{last} {e['key']}" if e.get("key") else last
+    key = e.get("key")
+    if not key or key == last or key in ("state", "value"):
+        return last
+    return f"{last} {key}"
 
 
 # ---------------------------------------------------------------------
 #  1. Χτίσιμο του dashboard (καθαρή συνάρτηση, χωρίς δίκτυο)
 # ---------------------------------------------------------------------
-def section_cards(title, icon, ents):
+def section_cards(title, icon, ents, history=True):
     """Οι κάρτες μίας ενότητας (μίας πηγής)."""
     cards = [{"type": "heading", "heading": title, "heading_style": "title", "icon": icon}]
     numeric = [e for e in ents if e["numeric"]]
@@ -105,7 +109,7 @@ def section_cards(title, icon, ents):
 
     # δ) Γράφημα της τελευταίας ώρας για τους αριθμούς (εκτός r/g/b)
     graph = [e["entity_id"] for e in numeric if e.get("key") not in ("r", "g", "b")][:6]
-    if graph:
+    if graph and history:                     # μόνο αν το HA κρατάει ιστορικό
         cards.append({"type": "history-graph", "title": "Τελευταία ώρα", "hours_to_show": 1,
                       "entities": [{"entity": x} for x in graph]})
 
@@ -116,7 +120,7 @@ def section_cards(title, icon, ents):
     return cards
 
 
-def build_config(entities, title="Αισθητήρες MQTT"):
+def build_config(entities, title="Αισθητήρες MQTT", history=True):
     """entities: λίστα από dict {entity_id, source, topic, key, numeric}."""
     groups = {}
     for e in entities:
@@ -127,13 +131,14 @@ def build_config(entities, title="Αισθητήρες MQTT"):
     sections = []
     for src, icon, heading in SOURCES:
         if src in groups:
-            sections.append({"type": "grid", "cards": section_cards(heading, icon, groups.pop(src))})
+            sections.append({"type": "grid", "cards": section_cards(heading, icon, groups.pop(src), history)})
     rest = [e for g in groups.values() for e in g]      # ό,τι δεν είναι LoRa/Zigbee
     if rest:
-        sections.append({"type": "grid", "cards": section_cards(OTHER[1], OTHER[0], rest)})
+        sections.append({"type": "grid", "cards": section_cards(OTHER[1], OTHER[0], rest, history)})
 
     # Μικρά "σήματα" πάνω-πάνω: ένα για κάθε κείμενο LoRa/Zigbee (π.χ. φλόγα, LED)
-    badges = [{"type": "entity", "entity": e["entity_id"], "name": label_for(e), "show_name": True}
+    badges = [{"type": "entity", "entity": e["entity_id"], "name": f"{e['source']} · {label_for(e)}",
+               "show_name": True}
               for e in entities if not e["numeric"] and e["source"] in ("LoRa", "Zigbee")][:6]
 
     return {"views": [{
@@ -198,7 +203,10 @@ def sync(announced, title="Αισθητήρες MQTT", log=print):
                     mode="storage")
             log(f"[dashboard] νέο dashboard '{title}' στο πλάι")
 
-        ha.call("lovelace/config/save", url_path=URL_PATH, config=build_config(ents, title))
+        # Το γράφημα "τελευταία ώρα" θέλει την ενσωμάτωση History του HA
+        history = "history" in ha.call("get_config").get("components", [])
+        ha.call("lovelace/config/save", url_path=URL_PATH,
+                config=build_config(ents, title, history))
         return len(ents)
     finally:
         ha.close()
