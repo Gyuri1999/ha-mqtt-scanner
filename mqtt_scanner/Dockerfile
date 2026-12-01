@@ -12,9 +12,10 @@
 #  Από το Supervisor 2026.04 αυτό καταργείται, οπότε τη γράφουμε εδώ.)
 FROM ghcr.io/home-assistant/base:3.24
 
-# 1. Εγκατάσταση Python και της βιβλιοθήκης MQTT (paho-mqtt)
+# 1. Εγκατάσταση Python, της βιβλιοθήκης MQTT (paho-mqtt) και της
+#    websocket-client (για να μιλάει με το Home Assistant για το dashboard)
 RUN apk add --no-cache python3 py3-pip \
- && pip3 install --no-cache-dir --break-system-packages paho-mqtt==2.1.0
+ && pip3 install --no-cache-dir --break-system-packages paho-mqtt==2.1.0 websocket-client==1.8.0
 
 # 2. Αντιγραφή των αρχείων μας μέσα στο container
 COPY run.sh /run.sh

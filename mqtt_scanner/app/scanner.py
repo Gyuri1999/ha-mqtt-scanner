@@ -13,8 +13,11 @@
       οντότητες (sensors), χωρίς να γράψεις YAML.
    5. Τρέχει έναν μικρό web server (θύρα 8099) που δείχνει live όλα
       τα topics σε πίνακα — αυτό ανοίγει με το "Open Web UI".
+   6. Αν είναι ενεργό το auto_dashboard, φτιάχνει μόνο του ένα
+      dashboard στο Home Assistant με ό,τι βρήκε (δες dashboard.py).
 
- Χρησιμοποιεί μόνο: Python standard library + paho-mqtt.
+ Χρησιμοποιεί: Python standard library + paho-mqtt (+ websocket-client
+ για το dashboard).
 =====================================================================
 """
 
@@ -27,6 +30,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import paho.mqtt.client as mqtt
 
+import dashboard
+
 # ---------------------------------------------------------------------
 #  1. Ρυθμίσεις — έρχονται από το run.sh ως μεταβλητές περιβάλλοντος
 # ---------------------------------------------------------------------
@@ -38,6 +43,8 @@ SCAN_TOPIC = os.environ.get("SCAN_TOPIC", "home/#")
 AUTO_DISCOVERY = os.environ.get("AUTO_DISCOVERY", "true").lower() == "true"
 DISCOVERY_PREFIX = os.environ.get("DISCOVERY_PREFIX", "homeassistant")
 WEB_PORT = int(os.environ.get("WEB_PORT", "8099"))
+AUTO_DASHBOARD = os.environ.get("AUTO_DASHBOARD", "true").lower() == "true"
+DASHBOARD_TITLE = os.environ.get("DASHBOARD_TITLE", "Αισθητήρες MQTT")
 
 # Πεδία του JSON που είναι "μεταδεδομένα" και όχι μετρήσεις,
 # άρα δεν φτιάχνουμε οντότητα γι' αυτά.
@@ -54,7 +61,12 @@ lock = threading.Lock()
 
 # Ποιες οντότητες έχουμε ήδη "ανακοινώσει" στο HA (για να μην
 # στέλνουμε discovery σε κάθε μήνυμα).
-announced = set()
+#  announced[unique_id] = { source, topic, key, numeric }
+announced = {}
+
+# Για το dashboard: πότε βρέθηκε η τελευταία νέα οντότητα, και πόσες
+# είχε το dashboard την τελευταία φορά που το γράψαμε.
+dash = {"changed": 0.0, "count": 0, "status": "ανενεργό"}
 
 
 def log(msg):
@@ -95,7 +107,9 @@ def announce(client, topic, key, value, source):
     uid = slugify(f"mqtt_scanner_{topic}_{key or 'value'}")
     if uid in announced:
         return
-    announced.add(uid)
+    numeric = isinstance(value, (int, float)) and not isinstance(value, bool)
+    announced[uid] = {"source": source, "topic": topic, "key": key, "numeric": numeric}
+    dash["changed"] = time.time()
 
     last_part = topic.split("/")[-1]
     name = f"{last_part} {key}" if key else last_part
@@ -116,7 +130,7 @@ def announce(client, topic, key, value, source):
     if key:
         # Το HA παίρνει την τιμή από το συγκεκριμένο πεδίο του JSON
         config["value_template"] = "{{ value_json['%s'] }}" % key
-    if isinstance(value, (int, float)) and not isinstance(value, bool):
+    if numeric:
         # Αριθμός -> το HA κρατάει ιστορικό και φτιάχνει γράφημα
         config["state_class"] = "measurement"
 
@@ -226,7 +240,8 @@ async function refresh(){
       body.appendChild(tr);
     });
     document.getElementById('info').textContent =
-      'Ακούω: '+d.scan_topic+'  |  topics: '+d.topics.length+'  |  οντότητες που φτιάχτηκαν: '+d.entities;
+      'Ακούω: '+d.scan_topic+'  |  topics: '+d.topics.length+'  |  οντότητες που φτιάχτηκαν: '+d.entities
+      +'  |  dashboard: '+d.dashboard;
   }catch(e){document.getElementById('info').textContent='Σφάλμα: '+e;}
 }
 refresh(); setInterval(refresh, 2000);
@@ -243,6 +258,7 @@ class WebHandler(BaseHTTPRequestHandler):
             body = json.dumps({
                 "scan_topic": SCAN_TOPIC,
                 "entities": len(announced),
+                "dashboard": dash["status"],
                 "topics": rows,
             }).encode()
             ctype = "application/json"
@@ -260,7 +276,36 @@ class WebHandler(BaseHTTPRequestHandler):
 
 
 # ---------------------------------------------------------------------
-#  7. Εκκίνηση
+#  7. Αυτόματο dashboard
+# ---------------------------------------------------------------------
+#  Ένα νήμα που ελέγχει κάθε 5 s. Όταν βρεθούν νέες οντότητες και
+#  περάσουν 15 s χωρίς άλλη καινούρια (για να μη γράφουμε το dashboard
+#  20 φορές στην εκκίνηση), ξαναφτιάχνει το dashboard. Αν το HA δεν έχει
+#  προλάβει να καταχωρίσει κάποια οντότητα, ξαναδοκιμάζει σε λίγο.
+def dashboard_loop():
+    while True:
+        time.sleep(5)
+        with lock:
+            snapshot = dict(announced)
+        if len(snapshot) == dash["count"] or time.time() - dash["changed"] < 15:
+            continue
+        try:
+            placed = dashboard.sync(snapshot, DASHBOARD_TITLE, log)
+        except Exception as e:                 # π.χ. το HA κάνει restart
+            dash["status"] = f"σφάλμα: {e}"
+            log(f"[dashboard] σφάλμα: {e} — ξαναδοκιμάζω σε 1 λεπτό")
+            dash["changed"] = time.time() + 45
+            continue
+        dash["status"] = f"{placed} οντότητες"
+        log(f"[dashboard] ενημερώθηκε με {placed} από {len(snapshot)} οντότητες")
+        if placed == len(snapshot):
+            dash["count"] = placed             # όλα μέσα, τέλος μέχρι την επόμενη νέα
+        else:
+            dash["changed"] = time.time()      # κάποιες λείπουν ακόμα: ξανά σε 15 s
+
+
+# ---------------------------------------------------------------------
+#  8. Εκκίνηση
 # ---------------------------------------------------------------------
 def main():
     client = mqtt.Client(
@@ -277,6 +322,10 @@ def main():
     # ξανασυνδέεται μόνο του αν πέσει ο broker.
     client.connect_async(MQTT_HOST, MQTT_PORT)
     client.loop_start()
+
+    if AUTO_DASHBOARD:
+        dash["status"] = "περιμένει οντότητες"
+        threading.Thread(target=dashboard_loop, daemon=True).start()
 
     # Ο web server τρέχει στο κύριο νήμα μέχρι να πατηθεί "Stop".
     log(f"[web] Web UI στη θύρα {WEB_PORT}")

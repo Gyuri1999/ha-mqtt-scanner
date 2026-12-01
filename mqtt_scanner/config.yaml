@@ -6,9 +6,9 @@
 #  (Από το 2026 τα "add-ons" λέγονται "apps" στο Home Assistant.)
 
 name: "MQTT Scanner"                 # Όνομα που φαίνεται στο κατάστημα εφαρμογών
-version: "1.0.0"                     # Αν το αλλάξεις, το HA δείχνει "Update"
+version: "1.1.0"                     # Αν το αλλάξεις, το HA δείχνει "Update"
 slug: "mqtt_scanner"                 # Μοναδικό id (μόνο πεζά, _ )
-description: "Σκανάρει το MQTT, δείχνει τι έρχεται από LoRa / Zigbee και φτιάχνει αυτόματα οντότητες"
+description: "Σκανάρει το MQTT, δείχνει τι έρχεται από LoRa / Zigbee και φτιάχνει αυτόματα οντότητες και dashboard"
 
 # Για ποιους επεξεργαστές χτίζεται:
 #   aarch64 = Raspberry Pi 4/5, HA Green/Yellow   amd64 = PC / VM
@@ -37,14 +37,23 @@ panel_title: "MQTT Scanner"
 services:
   - "mqtt:need"
 
+# ---- Πρόσβαση στο ίδιο το Home Assistant ----
+# Χρειάζεται για να φτιάξει η εφαρμογή το dashboard. Το Supervisor της
+# δίνει ένα προσωρινό κλειδί (SUPERVISOR_TOKEN), όχι κωδικό χρήστη.
+homeassistant_api: true
+
 # ---- Ρυθμίσεις που αλλάζει ο χρήστης (καρτέλα "Configuration") ----
 options:
   topic: "home/#"                    # Τι να "ακούει" (# = όλα από κάτω). Πολλά: "home/lora/#,home/zigbee/#"
   auto_discovery: true               # Να φτιάχνει μόνο του οντότητες στο HA;
   discovery_prefix: "homeassistant"  # Το prefix που ακούει το HA για discovery
+  auto_dashboard: true               # Να φτιάχνει μόνο του dashboard με ό,τι βρει;
+  dashboard_title: "Αισθητήρες MQTT" # Ο τίτλος του dashboard στο πλάι
 
 # Τύποι για κάθε ρύθμιση (το HA ελέγχει ότι ο χρήστης έδωσε σωστό τύπο)
 schema:
   topic: str
   auto_discovery: bool
   discovery_prefix: str
+  auto_dashboard: bool
+  dashboard_title: str

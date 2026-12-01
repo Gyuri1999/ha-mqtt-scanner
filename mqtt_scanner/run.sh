@@ -25,8 +25,10 @@ export MQTT_PASS="$(bashio::services mqtt 'password')"
 export SCAN_TOPIC="$(bashio::config 'topic')"
 export AUTO_DISCOVERY="$(bashio::config 'auto_discovery')"
 export DISCOVERY_PREFIX="$(bashio::config 'discovery_prefix')"
+export AUTO_DASHBOARD="$(bashio::config 'auto_dashboard')"
+export DASHBOARD_TITLE="$(bashio::config 'dashboard_title')"
 
-bashio::log.info "Broker: ${MQTT_HOST}:${MQTT_PORT}  |  Topic: ${SCAN_TOPIC}  |  Discovery: ${AUTO_DISCOVERY}"
+bashio::log.info "Broker: ${MQTT_HOST}:${MQTT_PORT}  |  Topic: ${SCAN_TOPIC}  |  Discovery: ${AUTO_DISCOVERY}  |  Dashboard: ${AUTO_DASHBOARD}"
 
 # exec = το Python παίρνει τη θέση του script (σωστό σταμάτημα με Stop)
 # -u   = χωρίς buffer, ώστε τα print να φαίνονται αμέσως στο Log

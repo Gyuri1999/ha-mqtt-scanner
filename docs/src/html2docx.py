@@ -89,6 +89,7 @@ def inline(p, node, st=None, pre=False):
                 for c in cls:
                     if c in PRE_COLORS: s2["color"] = PRE_COLORS[c]
             if "step" in cls: s2["b"] = True; s2["color"] = "2F6FB5"
+            if "n" in cls: s2["b"] = True; s2["color"] = "D62828"
             m = re.search(r"color:\s*#([0-9a-fA-F]{6})", ch.get("style") or "")
             if m: s2["color"] = m.group(1).upper()
             if "font-weight:700" in (ch.get("style") or ""): s2["b"] = True
@@ -127,6 +128,7 @@ def new_doc():
 class Conv:
     def __init__(self, html_path):
         self.soup = BeautifulSoup(open(html_path, encoding="utf-8").read(), "lxml")
+        self.base = os.path.dirname(os.path.abspath(html_path))
         self.css = str(self.soup.find("style"))
         self.tmp = tempfile.mkdtemp()
         self.n = 0
@@ -221,7 +223,12 @@ class Conv:
         elif n == "figure":
             cap = el.find("figcaption")
             if cap: cap.extract()
-            self.picture(c, el, width_cm)
+            img = el.find("img")
+            if img:                                   # πραγματική εικόνα (στιγμιότυπο οθόνης)
+                p = c.add_paragraph(); p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                p.add_run().add_picture(os.path.join(self.base, img["src"]), width=Cm(min(width_cm, 15.5)))
+                p.paragraph_format.keep_with_next = True; p.paragraph_format.space_after = Pt(2)
+            else: self.picture(c, el, width_cm)
             if cap: self.small(c, cap, center=True)
         elif n == "div":
             kind = next((k for k in BOX if k in cls), None)
