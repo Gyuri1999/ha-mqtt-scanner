@@ -6,7 +6,7 @@
 #  (Από το 2026 τα "add-ons" λέγονται "apps" στο Home Assistant.)
 
 name: "MQTT Scanner"                 # Όνομα που φαίνεται στο κατάστημα εφαρμογών
-version: "1.1.1"                     # Αν το αλλάξεις, το HA δείχνει "Update"
+version: "1.2.0"                     # Αν το αλλάξεις, το HA δείχνει "Update"
 slug: "mqtt_scanner"                 # Μοναδικό id (μόνο πεζά, _ )
 description: "Σκανάρει το MQTT, δείχνει τι έρχεται από LoRa / Zigbee και φτιάχνει αυτόματα οντότητες και dashboard"
 
@@ -49,6 +49,7 @@ options:
   discovery_prefix: "homeassistant"  # Το prefix που ακούει το HA για discovery
   auto_dashboard: true               # Να φτιάχνει μόνο του dashboard με ό,τι βρει;
   dashboard_title: "Αισθητήρες MQTT" # Ο τίτλος του dashboard στο πλάι
+  cleanup_on_stop: true              # Όταν σταματά ή αφαιρείται, να σβήνει dashboard και οντότητες;
 
 # Τύποι για κάθε ρύθμιση (το HA ελέγχει ότι ο χρήστης έδωσε σωστό τύπο)
 schema:
@@ -57,3 +58,4 @@ schema:
   discovery_prefix: str
   auto_dashboard: bool
   dashboard_title: str
+  cleanup_on_stop: bool

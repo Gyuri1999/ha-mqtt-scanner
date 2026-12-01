@@ -212,6 +212,26 @@ def sync(announced, title="Αισθητήρες MQTT", log=print):
         ha.close()
 
 
+def cleanup(log=print):
+    """Καλείται όταν η εφαρμογή σταματά. Σβήνει το dashboard και επιστρέφει
+    τα unique_id όλων των οντοτήτων που έχει φτιάξει ο scanner (και σε
+    παλιότερες εκκινήσεις), για να τις σβήσει ο scanner από το MQTT."""
+    if not TOKEN:
+        return []
+    ha = HA()
+    try:
+        registry = ha.call("config/entity_registry/list")
+        uids = [r["unique_id"] for r in registry
+                if r.get("platform") == "mqtt" and str(r.get("unique_id", "")).startswith("mqtt_scanner_")]
+        for b in ha.call("lovelace/dashboards/list"):
+            if b.get("url_path") == URL_PATH:
+                ha.call("lovelace/dashboards/delete", dashboard_id=b["id"])
+                log("[dashboard] το dashboard σβήστηκε")
+        return uids
+    finally:
+        ha.close()
+
+
 # ---------------------------------------------------------------------
 #  3. Δοκιμή χωρίς Home Assistant:  python3 dashboard.py
 # ---------------------------------------------------------------------

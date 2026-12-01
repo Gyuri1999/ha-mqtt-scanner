@@ -24,6 +24,7 @@
 import json
 import os
 import re
+import signal
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -45,6 +46,7 @@ DISCOVERY_PREFIX = os.environ.get("DISCOVERY_PREFIX", "homeassistant")
 WEB_PORT = int(os.environ.get("WEB_PORT", "8099"))
 AUTO_DASHBOARD = os.environ.get("AUTO_DASHBOARD", "true").lower() == "true"
 DASHBOARD_TITLE = os.environ.get("DASHBOARD_TITLE", "Αισθητήρες MQTT")
+CLEANUP_ON_STOP = os.environ.get("CLEANUP_ON_STOP", "true").lower() == "true"
 
 # Πεδία του JSON που είναι "μεταδεδομένα" και όχι μετρήσεις,
 # άρα δεν φτιάχνουμε οντότητα γι' αυτά.
@@ -310,7 +312,40 @@ def dashboard_loop():
 
 
 # ---------------------------------------------------------------------
-#  8. Εκκίνηση
+#  8. Καθάρισμα όταν η εφαρμογή σταματά
+# ---------------------------------------------------------------------
+#  Το Home Assistant δεν ειδοποιεί μια εφαρμογή ότι "απεγκαθίσταται".
+#  Πριν την αφαιρέσει όμως τη ΣΤΑΜΑΤΑΕΙ, στέλνοντας το σήμα SIGTERM
+#  (το ίδιο γίνεται με Stop, Restart και Update). Εκεί πιανόμαστε:
+#  σβήνουμε το dashboard και τις οντότητες που φτιάξαμε. Στην επόμενη
+#  εκκίνηση ξαναφτιάχνονται μόνα τους σε λίγα δευτερόλεπτα.
+#  Έχουμε περίπου 10 s πριν το Supervisor "σκοτώσει" το container.
+def on_stop(client):
+    def handler(signum, frame):
+        log("[stop] η εφαρμογή σταματά")
+        if CLEANUP_ON_STOP:
+            uids = set(announced)
+            try:
+                uids |= set(dashboard.cleanup(log))
+            except Exception as e:             # π.χ. το HA κλείνει κι αυτό
+                log(f"[stop] δεν σβήστηκε το dashboard: {e}")
+            # Κενό μήνυμα με retain στο topic του discovery = "σβήσε την οντότητα"
+            last = None
+            for uid in uids:
+                last = client.publish(f"{DISCOVERY_PREFIX}/sensor/{uid}/config", "", retain=True)
+            if last is not None:
+                try:
+                    last.wait_for_publish(timeout=3)
+                except Exception:
+                    pass
+            log(f"[stop] σβήστηκαν {len(uids)} οντότητες")
+        client.loop_stop()
+        os._exit(0)
+    signal.signal(signal.SIGTERM, handler)
+
+
+# ---------------------------------------------------------------------
+#  9. Εκκίνηση
 # ---------------------------------------------------------------------
 def main():
     client = mqtt.Client(
@@ -327,6 +362,7 @@ def main():
     # ξανασυνδέεται μόνο του αν πέσει ο broker.
     client.connect_async(MQTT_HOST, MQTT_PORT)
     client.loop_start()
+    on_stop(client)
 
     if AUTO_DASHBOARD:
         dash["status"] = "περιμένει οντότητες"
