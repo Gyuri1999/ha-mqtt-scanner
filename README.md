@@ -16,12 +16,13 @@ Node A (αισθητήρες, κουμπιά) ──LoRa 433 MHz──►  Node 
 | Οδηγός | Τι καλύπτει |
 |---|---|
 | [docs/odigos_ha_vima_vima.pdf](docs/odigos_ha_vima_vima.pdf) | **Home Assistant για αρχάριους**: εγκατάσταση της εφαρμογής βήμα-βήμα, με πραγματικές εικόνες και σημειωμένο το πού πατάς |
+| [docs/odigos_github_vima_vima.pdf](docs/odigos_github_vima_vima.pdf) | **GitHub για αρχάριους**: ανέβασμα μόνο από την ιστοσελίδα, με πραγματικές εικόνες, και το ίδιο με το Τερματικό με πραγματικές απαντήσεις |
 | [docs/odigos_github_windows.pdf](docs/odigos_github_windows.pdf) | **Από Windows στο GitHub**, βήμα-βήμα: εγκατάσταση git, σύνδεση, ανέβασμα, αλλαγές |
 | [docs/odigos_addon_mac_windows.pdf](docs/odigos_addon_mac_windows.pdf) | Η εφαρμογή MQTT Scanner: αρχιτεκτονική, αρχεία, εγκατάσταση στο Home Assistant (Mac και Windows) |
 | [docs/odigos_lora_zigbee_ha.pdf](docs/odigos_lora_zigbee_ha.pdf) | Το hardware: συνδεσμολογία, κώδικας των δύο κόμβων, ευρήματα από τις δοκιμές |
 | [hardware/pcb/schimatiko_carrier.pdf](hardware/pcb/schimatiko_carrier.pdf) | Σχηματικό της πλακέτας, λίστα συνδέσεων, υλικά |
 
-Οι τέσσερις οδηγοί του `docs/` υπάρχουν και σε Word (`.docx`, ίδιο όνομα αρχείου) για όποιον θέλει να αλλάξει το κείμενο. Τα `.docx` βγαίνουν από τα `docs/src/html2docx.py`, `docs/src/make_odigos_ha.py` και `docs/src/pdf2docx_guide.py`.
+Οι πέντε οδηγοί του `docs/` υπάρχουν και σε Word (`.docx`, ίδιο όνομα αρχείου) για όποιον θέλει να αλλάξει το κείμενο. Τα `.docx` βγαίνουν από τα `docs/src/html2docx.py`, `docs/src/make_odigos_ha.py`, `docs/src/make_odigos_github_aplo.py` και `docs/src/pdf2docx_guide.py`.
 
 ## Τι υπάρχει στο repo
 
