@@ -226,7 +226,8 @@ class Conv:
             img = el.find("img")
             if img:                                   # πραγματική εικόνα (στιγμιότυπο οθόνης)
                 p = c.add_paragraph(); p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                p.add_run().add_picture(os.path.join(self.base, img["src"]), width=Cm(min(width_cm, 15.5)))
+                p.add_run().add_picture(os.path.join(self.base, img["src"]),
+                                         width=Cm(min(width_cm, float(img.get("data-cm", 15.5)))))
                 p.paragraph_format.keep_with_next = True; p.paragraph_format.space_after = Pt(2)
             else: self.picture(c, el, width_cm)
             if cap: self.small(c, cap, center=True)

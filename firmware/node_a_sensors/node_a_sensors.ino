@@ -115,6 +115,12 @@ ZigbeeColorDimmerSwitch zbSwitch(EP_SWITCH);
 // αφού ο Node B μπει στο δίκτυο και γίνει "bind". Μέχρι τότε = 0xFFFF.
 uint16_t nodeB_addr = 0xFFFF;
 
+// Ταυτότητα αυτού του Node A: τα 4 τελευταία ψηφία της MAC (π.χ. "A1B2").
+// Μπαίνει σε κάθε πακέτο LoRa. Το Node B "ζευγαρώνει" με το πρώτο Node A
+// που θα ακούσει και αγνοεί τα υπόλοιπα, ώστε πολλά κιτ στον ίδιο χώρο
+// να μη μπερδεύονται μεταξύ τους.
+char nodeId[5] = "0000";
+
 // ---------------------------------------------------------------------
 //  ΚΟΥΜΠΙΑ ΜΕ DEBOUNCE
 // ---------------------------------------------------------------------
@@ -155,25 +161,63 @@ Button btnZb(BTN_ZB);
 //  καλώδιο), όλη η πλακέτα κολλάει — και μαζί της το Zigbee.
 //  Γι' αυτό στέλνουμε ASYNC (endPacket(true)): η αποστολή γίνεται στο
 //  παρασκήνιο και εδώ απλώς ελέγχουμε αν η προηγούμενη τελείωσε.
-//  Αν μια αποστολή δεν τελειώσει σε 3 s, γράφουμε προειδοποίηση και
-//  ξαναβάζουμε το SX1278 σε αναμονή (idle) για να συνεχίσει.
+//  Αν μια αποστολή δεν τελειώσει σε 3 s, το SX1278 έχει κολλήσει και
+//  το ξαναξεκινάμε ολόκληρο (δες sendLoRa παρακάτω).
 // Πότε ξεκίνησε η τελευταία εκπομπή LoRa. Το χρησιμοποιεί το
 // ποτενσιόμετρο: όσο εκπέμπει το SX1278 τραβάει ~100 mA, η τάση 3V3
 // πέφτει λίγο και οι αναλογικές μετρήσεις "πηδάνε".
 uint32_t loraTxAt = 0;
 
-bool sendLoRa(const char* msg) {
+// Ξεκινάει (ή ΞΑΝΑξεκινάει) το SX1278 με τις ρυθμίσεις μας.
+// Οι ρυθμίσεις ΠΡΕΠΕΙ να είναι ίδιες και στο Node B, αλλιώς ο ένας
+// δεν "ακούει" τον άλλον.
+bool beginLoRa() {
+  // Λέμε στη βιβλιοθήκη ποια pins χρησιμοποιούμε (δεν είναι τα default).
+  SPI.begin(LORA_SCK, LORA_MISO, LORA_MOSI, LORA_NSS);
+  LoRa.setPins(LORA_NSS, LORA_RST, LORA_DIO0);
+  if (!LoRa.begin(LORA_FREQ)) {
+    // Σε κάποιες πλακέτες τα καλώδια NSS και RST έχουν μπει ανάποδα
+    // (18 <-> 19). Δοκιμάζουμε και έτσι πριν τα παρατήσουμε.
+    LoRa.end();                                           // (κλείνει και το SPI)
+    SPI.begin(LORA_SCK, LORA_MISO, LORA_MOSI, LORA_RST);  // ξανά, με τα δικά μας pins
+    LoRa.setPins(LORA_RST, LORA_NSS, LORA_DIO0);
+    if (!LoRa.begin(LORA_FREQ)) return false;
+    Serial.println("LoRa: τα NSS/RST είναι ανάποδα συνδεδεμένα (19/18) - προσαρμόστηκα");
+  }
+  LoRa.setSyncWord(0x34);          // "Κωδικός δικτύου": αγνοεί ξένα πακέτα LoRa
+  // Spreading Factor (SF7-12): μεγαλύτερο = πιο μακριά αλλά πιο αργά.
+  // Κάθε βήμα προς τα πάνω ΔΙΠΛΑΣΙΑΖΕΙ τον χρόνο που το πακέτο είναι "στον
+  // αέρα". Με SF9 ένα πακέτο κουμπιού ήθελε ~0.30 s, και το LED άναβε με
+  // αισθητή καθυστέρηση. Με SF7 θέλει ~0.08 s. Η εμβέλεια μικραίνει, αλλά
+  // μένει εκατοντάδες μέτρα, πολύ περισσότερο από ένα εργαστήριο ή σπίτι.
+  LoRa.setSpreadingFactor(7);
+  LoRa.setSignalBandwidth(125E3);  // 125 kHz: τυπική τιμή
+  LoRa.enableCrc();                // Έλεγχος λαθών: χαλασμένα πακέτα πετιούνται
+  return true;
+}
+
+// quiet = true: μην τυπώνεις "απασχολημένο" (το χρησιμοποιεί το κουμπί,
+// που ξαναδοκιμάζει μόνο του λίγα ms αργότερα).
+bool sendLoRa(const char* msg, bool quiet) {
   static uint32_t txStart = 0;
 
   // beginPacket() επιστρέφει 0 όσο η προηγούμενη αποστολή δεν έχει τελειώσει
   if (!LoRa.beginPacket()) {
     if (millis() - txStart < 3000) {
-      Serial.println("[LoRa] απασχολημένο, το μήνυμα παραλείπεται");
+      if (!quiet) Serial.println("[LoRa] απασχολημένο, το μήνυμα παραλείπεται");
       return false;
     }
-    Serial.println("[LoRa] ΠΡΟΒΛΗΜΑ: το SX1278 δεν ολοκλήρωσε την αποστολή σε 3 s.");
-    Serial.println("        Έλεγξε κεραία, τροφοδοσία 3.3V και GND του SX1278.");
-    LoRa.idle();   // σταματάμε την κολλημένη αποστολή
+    // Μια εκπομπή διαρκεί το πολύ ~0.4 s. Αν μετά από 3 s το SX1278 λέει
+    // ακόμα "εκπέμπω", έχει ΚΟΛΛΗΣΕΙ (το είδαμε στις δοκιμές: έμενε έτσι
+    // για πάντα, μέχρι να πατήσεις RESET). Το ξαναξεκινάμε από την αρχή:
+    // η beginLoRa() του κάνει hardware reset από το pin RST.
+    Serial.println("[LoRa] το SX1278 κόλλησε - το ξαναξεκινάω");
+    LoRa.end();
+    if (!beginLoRa()) {
+      Serial.println("[LoRa] ΠΡΟΒΛΗΜΑ: το SX1278 δεν απαντά. Έλεγξε κεραία, τροφοδοσία 3.3V και GND.");
+      txStart = millis();          // ξαναδοκίμασε σε 3 s, όχι σε κάθε γύρο
+      return false;
+    }
     if (!LoRa.beginPacket()) return false;
   }
   LoRa.print(msg);
@@ -285,6 +329,11 @@ void setup() {
   Serial.begin(115200);
   delay(500);
 
+  // ---- Ταυτότητα: από τη μοναδική MAC του ESP32 ----
+  uint64_t mac = ESP.getEfuseMac();
+  snprintf(nodeId, sizeof(nodeId), "%02X%02X", (uint8_t)(mac >> 32), (uint8_t)(mac >> 40));
+  Serial.printf("\nNode A %s\n", nodeId);
+
   // ---- Είσοδοι ----
   // Τα Gravity κουμπιά έχουν δική τους αντίσταση -> απλό INPUT.
   // Οι αναλογικοί αισθητήρες (νερό, pot, φλόγα) δεν θέλουν pinMode.
@@ -293,22 +342,11 @@ void setup() {
   analogReadResolution(12);          // ADC 12-bit: τιμές 0 - 4095
 
   // ---- LoRa ----
-  // Λέμε στη βιβλιοθήκη ποια pins χρησιμοποιούμε (δεν είναι τα default).
-  SPI.begin(LORA_SCK, LORA_MISO, LORA_MOSI, LORA_NSS);
-  LoRa.setPins(LORA_NSS, LORA_RST, LORA_DIO0);
-
-  if (!LoRa.begin(LORA_FREQ)) {
+  if (!beginLoRa()) {
     // Αν φτάσεις εδώ: λάθος καλωδίωση, λάθος τροφοδοσία ή χαλασμένο module.
     Serial.println("LoRa init FAILED - έλεγξε την καλωδίωση");
     while (true) delay(1000);
   }
-
-  // Οι παρακάτω ρυθμίσεις ΠΡΕΠΕΙ να είναι ίδιες και στο Node B,
-  // αλλιώς ο ένας δεν "ακούει" τον άλλον.
-  LoRa.setSyncWord(0x34);          // "Κωδικός δικτύου": αγνοεί ξένα πακέτα LoRa
-  LoRa.setSpreadingFactor(9);      // SF7-12: μεγαλύτερο = πιο μακριά, πιο αργά
-  LoRa.setSignalBandwidth(125E3);  // 125 kHz: τυπική τιμή
-  LoRa.enableCrc();                // Έλεγχος λαθών: χαλασμένα πακέτα πετιούνται
   Serial.println("LoRa OK");
 
   // ---- Zigbee (Coordinator) ----
@@ -376,14 +414,37 @@ void loop() {
     int pct = map(raw, 0, 4095, 0, 100);    // σε ποσοστό για ευκολία
 
     // Μήνυμα σε μορφή JSON. Το "type" λέει στο Node B τι είδους είναι.
-    char msg[64];
-    snprintf(msg, sizeof(msg), "{\"type\":\"water\",\"raw\":%d,\"pct\":%d}", raw, pct);
-    sendLoRa(msg);
+    char msg[80];
+    snprintf(msg, sizeof(msg), "{\"type\":\"water\",\"id\":\"%s\",\"raw\":%d,\"pct\":%d}", nodeId, raw, pct);
+    sendLoRa(msg, false);
   }
 
-  // ---- Κουμπί LoRa: στέλνει εντολή για toggle του LED_LORA ----
+  // ---- Κουμπί LoRa: αλλάζει (toggle) το LED_LORA στο Node B ----
+  //  Στο LoRa ΔΕΝ υπάρχει επιβεβαίωση παραλαβής: αν ένα πακέτο χαθεί,
+  //  κανείς δεν το μαθαίνει. Γι' αυτό:
+  //    α) κάθε πάτημα φεύγει ΔΥΟ φορές με τον ίδιο αύξοντα αριθμό "n"
+  //       (το Node B αλλάζει το LED στο πρώτο και αγνοεί το αντίγραφο),
+  //    β) αν το SX1278 είναι απασχολημένο (π.χ. στέλνει το νερό), το
+  //       πάτημα ΔΕΝ πετιέται: περιμένει στην ουρά και φεύγει μετά.
+  //  Στέλνουμε "άλλαξε" και όχι "άναψε/σβήσε", γιατί το LED μπορεί να
+  //  το έχει αλλάξει στο μεταξύ και το Home Assistant.
+  static uint16_t btnSeq        = esp_random() & 0x7FFF;   // τυχαία αρχή σε κάθε εκκίνηση
+  static uint8_t  btnSendsLeft  = 0;
+  static uint32_t btnNextAt     = 0;
+  static char     btnMsg[64];
   if (btnLora.pressed()) {
-    sendLoRa("{\"type\":\"btn\"}");
+    btnSeq = (btnSeq + 1) & 0x7FFF;
+    snprintf(btnMsg, sizeof(btnMsg), "{\"type\":\"btn\",\"id\":\"%s\",\"n\":%u}", nodeId, btnSeq);
+    btnSendsLeft = 2;
+    btnNextAt    = now;
+  }
+  if (btnSendsLeft > 0 && now >= btnNextAt) {
+    if (sendLoRa(btnMsg, true)) {          // false = εκπέμπει ακόμα το προηγούμενο
+      btnSendsLeft--;
+      btnNextAt = now + 150;               // το αντίγραφο, αφού τελειώσει η εκπομπή (~0.08 s)
+    } else {
+      btnNextAt = now + 40;                // απασχολημένο: ξαναδοκίμασε σε λίγο
+    }
   }
 
   // ================================================================
@@ -400,7 +461,10 @@ void loop() {
     return;
   }
 
-  // ---- Κουμπί Zigbee: toggle του LED_ZB στο Node B (endpoint 11) ----
+  // ---- Κουμπί Zigbee: αλλάζει (toggle) το LED_ZB στο Node B (endpoint 11) ----
+  //  Το Zigbee έχει επιβεβαίωση παραλαβής και ξαναστέλνει μόνο του, άρα
+  //  μία εντολή αρκεί. Στέλνουμε "άλλαξε" (toggle) ώστε το κουμπί να
+  //  δουλεύει σωστά και όταν το LED το άναψε το Home Assistant.
   if (btnZb.pressed()) {
     Serial.println("[ZB TX] toggle LED_ZB");
     zbSwitch.lightToggle(EP_B_LED_ZB, nodeB_addr);
@@ -439,32 +503,38 @@ void loop() {
 
   // ---- Ποτενσιόμετρο -> χρώμα RGB στο Node B (endpoint 10) ----
   //  Το ADC "πηδάει" λίγο (θόρυβος, πτώση τάσης όταν εκπέμπει το LoRa).
-  //  Για να μη στέλνουμε εντολές όταν κανείς δεν αγγίζει το κουμπί:
-  //   1. μέσος όρος 16 μετρήσεων, κάθε 50 ms
-  //   2. η τιμή πρέπει να μείνει σταθερή (±4) σε 3 συνεχόμενες μετρήσεις
-  //   3. και να διαφέρει αισθητά (>6) από αυτή που στείλαμε τελευταία
-  //   4. το πολύ 5 αποστολές το δευτερόλεπτο (κάθε 200 ms)
-  //   5. καμία μέτρηση για 700 ms μετά από κάθε εκπομπή LoRa
+  //  Παλιά περιμέναμε να ΣΤΑΘΕΡΟΠΟΙΗΘΕΙ η τιμή πριν στείλουμε. Αποτέλεσμα:
+  //  όσο γύρναγες το κουμπί δεν έφευγε τίποτα, και το LED άλλαζε μόνο
+  //  αφού σταματούσες. Τώρα στέλνουμε ΟΣΟ ΓΥΡΝΑΣ, και απορρίπτουμε μόνο τα
+  //  μεμονωμένα "πηδήματα":
+  //   1. μέσος όρος 16 μετρήσεων, κάθε 30 ms
+  //   2. η τιμή πρέπει να διαφέρει αισθητά (>4) από αυτή που στείλαμε, και
+  //      το ίδιο να ισχύει και για την ΠΡΟΗΓΟΥΜΕΝΗ μέτρηση, προς την ίδια
+  //      κατεύθυνση (ένα πήδημα θορύβου κρατάει μία μέτρηση, όχι δύο)
+  //   3. το πολύ ~8 αποστολές το δευτερόλεπτο (κάθε 120 ms), για να μη
+  //      "πνίγεται" το Zigbee
+  //   4. καμία μέτρηση για 250 ms μετά από κάθε εκπομπή LoRa (με SF7 η
+  //      εκπομπή κρατάει ~0.1 s· παλιά, με SF9, χρειαζόταν 700 ms)
   static int      lastHue    = -100;   // τελευταία τιμή που ΣΤΑΛΘΗΚΕ
   static int      prevSample = -100;   // προηγούμενη μέτρηση
-  static uint8_t  stableCnt  = 0;      // πόσες συνεχόμενες ίδιες μετρήσεις
   static uint32_t lastSample = 0;
   static uint32_t lastPotTx  = 0;
-  if (now - lastSample >= 50) {
+  if (now - lastSample >= 30) {
     lastSample = now;
 
     // Όσο εκπέμπει το LoRa (και λίγο μετά) αγνοούμε τις μετρήσεις.
-    if (now - loraTxAt < 700) { stableCnt = 0; return; }
+    if (now - loraTxAt < 250) { prevSample = -100; return; }
 
     uint32_t sum = 0;
     for (int i = 0; i < 16; i++) sum += analogRead(POT_PIN);
     int hue = (sum / 16) >> 4;            // 0-4095 / 16 = 0-255
 
-    if (abs(hue - prevSample) <= 4) { if (stableCnt < 255) stableCnt++; }
-    else                            stableCnt = 0;
+    int dNow  = hue - lastHue;            // πόσο απέχει η τωρινή μέτρηση από τη σταλμένη
+    int dPrev = prevSample - lastHue;     // και η προηγούμενη
+    bool moved = abs(dNow) > 4 && prevSample != -100 && abs(dPrev) > 4 && ((dNow > 0) == (dPrev > 0));
     prevSample = hue;
 
-    if (stableCnt >= 2 && abs(hue - lastHue) > 6 && now - lastPotTx >= 200) {
+    if (moved && now - lastPotTx >= 120) {
       lastHue   = hue;
       lastPotTx = now;
 

@@ -28,8 +28,10 @@ packages = {
         + f'{P(1, 2.54, 0, SQ)}\n{P(2, 0, 0)}\n{P(3, -2.54, 0)}\n'
         + '<pad name="4" x="2.38" y="2.54" drill="0.8" diameter="1.5" shape="square"/>\n<pad name="5" x="0.38" y="2.54" drill="0.8" diameter="1.5"/>\n<pad name="6" x="-1.62" y="2.54" drill="0.8" diameter="1.5"/>\n'
         + f'{box(21, -3.81, -1.27, 3.81, 1.27)}\n{box(21, -2.75, 1.6, 3.5, 3.5)}\n</package>',
- "HDR_1X15": '<package name="HDR_1X15">\n<description>Breakout row 1x15, 2.54 mm, next to the DevKitM-1 header. Pad 1 at the top</description>\n'
+ "HDR_1X15": '<package name="HDR_1X15">\n<description>Breakout row 1x15, 2.54 mm pitch. Three such rows on each side of the DevKitM-1, 5.08 mm apart. Pad 1 at the top</description>\n'
         + "\n".join(P(k + 1, 0, round(17.78 - 2.54 * k, 2), SQ if k == 0 else "") for k in range(15)) + '\n</package>',
+ "HDR_1X4": '<package name="HDR_1X4">\n<description>Power row 1x4, 2.54 mm: four pads of the same net (5V, 3V3 or GND)</description>\n'
+        + "\n".join(P(i + 1, round(-3.81 + 2.54 * i, 2), 0) for i in range(4)) + f'\n{box(21, -5.08, -1.27, 5.08, 1.27)}\n</package>',
  "HDR_1X2": f'<package name="HDR_1X2">\n<description>Pin header 1x2, 2.54 mm</description>\n{P(1, 1.27, 0, SQ)}\n{P(2, -1.27, 0)}\n{box(21, -2.54, -1.27, 2.54, 1.27)}\n{NV(-2.5, -2.7)}\n</package>',
  "HDR_2X3": '<package name="HDR_2X3">\n<description>Pin header 2x3, 2.54 mm. Odd pads = inputs (bottom row), even pads = outputs (top row)</description>\n'
             + "\n".join(P(2 * i + 1, -2.54 + 2.54 * i, -1.27) + "\n" + P(2 * i + 2, -2.54 + 2.54 * i, 1.27) for i in range(3))
@@ -42,11 +44,16 @@ packages = {
 # (όνομα, package, τιμή, x, y)
 elements = [("U1", "ESP32-C6-DEVKITM-1", "ESP32-C6-DevKitM-1", 29.21, 30.48), ("U2", "RA02_SX1278_BREAKOUT_25MM4", "Ra-02", 63.5, 36.83)]
 elements += [(ref, "PORT_SVG_DUAL", net, 7.62, y) for ref, y, net in D.PORTS]
-elements += [("J1B", "HDR_1X15", "J1", D.XB1, 30.48), ("J3B", "HDR_1X15", "J3", D.XB3, 30.48)]
-elements += [("J_PWR", "HDR_1X2", "5V", 12.07, 3.81), ("JP1", "HDR_2X3", "RGB", 53.34, 13.97),
+elements = [(n, pk, val, D.fx(x), y) for n, pk, val, x, y in elements]      # v2: παλιές συντεταγμένες -> τελικές
+elements += [(ref, "HDR_1X15", "J1", x, 30.48) for ref, x in D.ROWS_L]         # 3 παράλληλες σειρές αριστερά
+elements += [(ref, "HDR_1X15", "J3", x, 30.48) for ref, x in D.ROWS_R]         # 3 παράλληλες σειρές δεξιά
+elements += [(ref, "HDR_1X4", lab, round(x0 + 3.81, 2), D.PWR_Y) for ref, net, x0, lab in D.PWR]   # σειρά τροφοδοσίας κάτω
+_old = len(elements)
+elements += [("J_PWR", "HDR_1X2", "5V", 11.43, 3.81), ("JP1", "HDR_2X3", "RGB", 53.34, 13.97),
              ("R1", "RES_7MM62", "220", 62.23, 20.32), ("R2", "RES_7MM62", "220", 62.23, 16.51), ("R3", "RES_7MM62", "220", 62.23, 12.70),
              ("D1", "LED_RGB_5MM", "RGB", 72.39, 16.51), ("C1", "CAP_2MM54_V", "10u", 48.26, 20.32), ("C2", "CAP_2MM54_H", "100n", 54.61, 31.75)]
 elements += [(ref, "TACT_12X12_TH", "12x12", cx, cy) for ref, (cx, cy, net) in D.SW.items()]
+elements = elements[:_old] + [(n, pk, val, D.fx(x), y) for n, pk, val, x, y in elements[_old:]]
 
 # ---- αντιστοίχιση: κάθε pad κάθε εξαρτήματος πρέπει να πέφτει ΑΚΡΙΒΩΣ πάνω σε ένα pad του σχεδίου
 design = {(round(x, 2), round(y, 2)): (net, ref) for x, y, dia, net, ref in D.pads}
@@ -67,10 +74,12 @@ T = lambda x, y, s, size=1.0: f'<text x="{x}" y="{y}" size="{size}" layer="21" f
 o += [T(0.8, y + 0.8, ref) for ref, y, net in D.PORTS]
 for k in range(15):                                        # ονόματα των pins του ESP32 δίπλα στις τρύπες breakout
     y = round(48.26 - 2.54 * k - 0.45, 2)
-    o.append(f'<text x="{D.XB1 - 1.1}" y="{y}" size="0.9" layer="21" font="vector" ratio="14" align="bottom-right">{D.J1N[k]}</text>')
-    o.append(f'<text x="{D.XB3 + 1.1}" y="{y}" size="0.9" layer="21" font="vector" ratio="14">{D.J3N[k]}</text>')
-o += [T(14.4, 1.4, "5V", 0.9), T(7.6, 1.4, "GND", 0.9)]
-o += [T(83.0, 45.2, "SW1 LoRa"), T(83.0, 23.2, "SW2 Zigbee"), T(4.6, 48.9, "G", 0.8), T(7.2, 48.9, "V", 0.8), T(9.7, 48.9, "S", 0.8), T(43.0, 2.0, "LoRa + Zigbee carrier v1", 1.2), T(43.0, 4.2, "Node A / Node B", 1.0)]
+    o.append(f'<text x="{D.XLAB_L}" y="{y}" size="0.9" layer="21" font="vector" ratio="14" align="bottom-center">{D.J1N[k]}</text>')
+    o.append(f'<text x="{D.XLAB_R}" y="{y}" size="0.9" layer="21" font="vector" ratio="14" align="bottom-center">{D.J3N[k]}</text>')
+o += [T(13.8, 1.4, "5V", 0.9), T(6.6, 1.4, "GND", 0.9)]
+o += [T(D.fx(83.0), 45.2, "SW1 LoRa"), T(D.fx(83.0), 23.2, "SW2 Zigbee"), 
+      T(94.5, 8.6, "LoRa + Zigbee carrier v3", 1.2), T(94.5, 6.4, "Node A / Node B", 1.0)]
+o += [T(round(x0 + 1.6, 2), 0.9, lab + " x4", 0.9) for ref, net, x0, lab in D.PWR]
 o += ["</plain>", "<libraries>", '<library name="thesis_carrier">', "<description>Carrier board for ESP32-C6-DevKitM-1 + Ra-02</description>", "<packages>"]
 o += list(packages.values())
 o += ["</packages>", "</library>", "</libraries>", "<attributes>", "</attributes>", "<variantdefs>", "</variantdefs>",

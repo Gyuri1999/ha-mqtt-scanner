@@ -16,6 +16,7 @@ Node A (αισθητήρες, κουμπιά) ──LoRa 433 MHz──►  Node 
 | Οδηγός | Τι καλύπτει |
 |---|---|
 | [docs/odigos_ha_vima_vima.pdf](docs/odigos_ha_vima_vima.pdf) | **Home Assistant για αρχάριους**: εγκατάσταση της εφαρμογής βήμα-βήμα, με πραγματικές εικόνες και σημειωμένο το πού πατάς |
+| [docs/odigos_etoimo_proion.pdf](docs/odigos_etoimo_proion.pdf) | **Έτοιμο προϊόν, από το κουτί στο Home Assistant**: φόρτωμα κώδικα από τον browser, ρύθμιση WiFi/MQTT από το κινητό, αυτόματη εμφάνιση στο Home Assistant |
 | [docs/odigos_github_vima_vima.pdf](docs/odigos_github_vima_vima.pdf) | **GitHub για αρχάριους**: ανέβασμα μόνο από την ιστοσελίδα, με πραγματικές εικόνες, και το ίδιο με το Τερματικό με πραγματικές απαντήσεις |
 | [docs/odigos_github_windows.pdf](docs/odigos_github_windows.pdf) | **Από Windows στο GitHub**, βήμα-βήμα: εγκατάσταση git, σύνδεση, ανέβασμα, αλλαγές |
 | [docs/odigos_addon_mac_windows.pdf](docs/odigos_addon_mac_windows.pdf) | Η εφαρμογή MQTT Scanner: αρχιτεκτονική, αρχεία, εγκατάσταση στο Home Assistant (Mac και Windows) |
@@ -58,4 +59,4 @@ Node A (αισθητήρες, κουμπιά) ──LoRa 433 MHz──►  Node 
 
 ## Κωδικοί
 
-Στο `firmware/node_b_gateway/node_b_gateway.ino` υπάρχουν μόνο τα `YOUR_WIFI`, `YOUR_PASS`, `YOUR_MQTT_PASSWORD`. Τους αληθινούς κωδικούς τους βάζεις σε δικό σου αντίγραφο και **δεν τους ανεβάζεις** εδώ.
+Ο κώδικας του Node B δεν περιέχει κανέναν κωδικό: το WiFi και ο MQTT server δίνονται από τη σελίδα ρυθμίσεων της πλακέτας και αποθηκεύονται μόνο στη μνήμη της.

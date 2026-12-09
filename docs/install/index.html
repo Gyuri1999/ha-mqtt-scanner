@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="el"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LoRa Zigbee Gateway · Εγκατάσταση</title>
+<style>
+ body{font-family:-apple-system,"Segoe UI",Roboto,Arial,sans-serif;margin:0;background:#f2f4f7;color:#1f2933;line-height:1.5}
+ .box{max-width:760px;margin:0 auto;padding:20px 16px 40px}
+ h1{font-size:26px;margin:10px 0 4px}
+ .sub{color:#52606d;margin:0 0 18px}
+ .card{background:#fff;border-radius:12px;padding:18px 20px;margin:0 0 16px;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+ h2{font-size:18px;margin:0 0 8px;color:#2f6fb5}
+ .n{display:inline-block;background:#2f6fb5;color:#fff;border-radius:50%;width:26px;height:26px;line-height:26px;text-align:center;font-weight:700;margin-right:8px}
+ ol,ul{margin:6px 0 10px 20px;padding:0} li{margin:4px 0}
+ .row{display:flex;gap:14px;flex-wrap:wrap;margin-top:10px}
+ .col{flex:1 1 240px;border:1px solid #cbd2d9;border-radius:10px;padding:12px 14px}
+ .col b{display:block;margin-bottom:6px}
+ button[slot=activate],.btn{font-size:16px;font-weight:600;padding:11px 18px;border:0;border-radius:8px;background:#2f6fb5;color:#fff;cursor:pointer;text-decoration:none;display:inline-block}
+ .note{background:#fff4d6;border-left:4px solid #e0a100;padding:9px 12px;border-radius:4px;margin:10px 0;font-size:14px}
+ .warn{background:#fde8e8;border-left:4px solid #c0392b;padding:9px 12px;border-radius:4px;margin:10px 0;font-size:14px}
+ code{background:#eef2f7;padding:1px 5px;border-radius:4px;font-family:Consolas,Menlo,monospace;font-size:14px}
+ small{color:#52606d}
+</style>
+<script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+</head><body><div class="box">
+
+<h1>LoRa Zigbee Gateway</h1>
+<p class="sub">Δύο πλακέτες ESP32-C6 που στέλνουν αισθητήρες με LoRa και Zigbee στο Home Assistant. Από εδώ τις ετοιμάζεις σε τρία βήματα, χωρίς να γράψεις κώδικα.</p>
+
+<div class="card">
+<h2><span class="n">1</span>Φόρτωσε τον κώδικα στις πλακέτες</h2>
+<p>Σύνδεσε <b>μία πλακέτα τη φορά</b> στον υπολογιστή με καλώδιο USB και πάτα το κουμπί της. Θα ανοίξει ένα παραθυράκι του browser: διάλεξε τη γραμμή που γράφει <code>USB JTAG/serial debug unit</code> και πάτα <b>Σύνδεση</b>.</p>
+<div class="row">
+ <div class="col"><b>Πλακέτα με τους αισθητήρες (Node A)</b>
+  <esp-web-install-button manifest="manifest_node_a.json">
+   <button slot="activate">Εγκατάσταση Node A</button>
+   <span slot="unsupported">Αυτός ο browser δεν υποστηρίζεται. Άνοιξε τη σελίδα με Chrome ή Edge σε υπολογιστή.</span>
+   <span slot="not-allowed">Η σελίδα πρέπει να ανοίξει με https.</span>
+  </esp-web-install-button>
+ </div>
+ <div class="col"><b>Πλακέτα με τα LED (Node B, gateway)</b>
+  <esp-web-install-button manifest="manifest_node_b.json">
+   <button slot="activate">Εγκατάσταση Node B</button>
+   <span slot="unsupported">Αυτός ο browser δεν υποστηρίζεται. Άνοιξε τη σελίδα με Chrome ή Edge σε υπολογιστή.</span>
+   <span slot="not-allowed">Η σελίδα πρέπει να ανοίξει με https.</span>
+  </esp-web-install-button>
+ </div>
+</div>
+<div class="note">Δουλεύει μόνο σε <b>Chrome</b> ή <b>Edge</b> σε υπολογιστή (όχι σε κινητό, όχι σε Safari ή Firefox). Όταν ρωτήσει «Erase device», άφησέ το τσεκαρισμένο την πρώτη φορά.</div>
+<small>Αν η πλακέτα δεν εμφανίζεται στη λίστα: κράτα πατημένο το κουμπί <b>BOOT</b> της πλακέτας, πάτα μία φορά το <b>RESET</b>, άφησε το BOOT και ξαναδοκίμασε.</small>
+</div>
+
+<div class="card">
+<h2><span class="n">2</span>Δώσε στο Node B το WiFi και τον MQTT server</h2>
+<ol>
+ <li>Βάλε και τις δύο πλακέτες στο ρεύμα: <b>πρώτα το Node A</b>, μετά το Node B.</li>
+ <li>Στο κινητό άνοιξε τις ρυθμίσεις WiFi και σύνδεσέ το στο δίκτυο <code>LoRaZigbee-XXXX</code> (δεν έχει κωδικό).</li>
+ <li>Ανοίγει μόνη της μια σελίδα. Αν δεν ανοίξει, γράψε στον browser του κινητού <code>192.168.4.1</code>.</li>
+ <li>Γράψε το WiFi του σπιτιού και τον κωδικό του, τη διεύθυνση του MQTT server (η IP του Home Assistant), χρήστη και κωδικό MQTT.</li>
+ <li>Πάτα <b>Αποθήκευση και επανεκκίνηση</b>.</li>
+</ol>
+<div class="note">Δεν έχεις ακόμα MQTT server; Στο Home Assistant: <b>Settings → Apps → Install app → Mosquitto broker → Install → Start</b>. Χρήστη φτιάχνεις στο <b>Settings → People → Users → Add user</b>.</div>
+</div>
+
+<div class="card">
+<h2><span class="n">3</span>Άνοιξε το Home Assistant</h2>
+<p>Σε περίπου μισό λεπτό η συσκευή <b>LoRa Zigbee Gateway</b> εμφανίζεται μόνη της στο <b>Settings → Devices &amp; services → MQTT</b>, με όλους τους αισθητήρες. Δεν χρειάζεται τίποτα άλλο.</p>
+<p>Αν θέλεις και έτοιμο πίνακα (dashboard) που φτιάχνεται μόνος του, πρόσθεσε την εφαρμογή <b>MQTT Scanner</b>:</p>
+<p><a class="btn" href="https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2FGyuri1999%2Fha-mqtt-scanner" target="_blank" rel="noopener">Πρόσθεσε το αποθετήριο στο Home Assistant</a></p>
+<small>Το κουμπί ανοίγει το δικό σου Home Assistant και ρωτάει αν θέλεις να προσθέσεις το αποθετήριο. Μετά: <b>Install app → MQTT Scanner → Install → Start</b>.</small>
+</div>
+
+<div class="card">
+<h2>Αν κάτι δεν πάει καλά</h2>
+<ul>
+ <li><b>Το WiFi <code>LoRaZigbee-XXXX</code> ξαναεμφανίζεται μετά την αποθήκευση:</b> ο κωδικός του WiFi ήταν λάθος, ή το δίκτυο είναι μόνο 5 GHz. Συνδέσου ξανά και διόρθωσέ το.</li>
+ <li><b>Θέλω να αλλάξω ρυθμίσεις:</b> άνοιξε στον browser την IP της πλακέτας και πάτα «Αλλαγή ρυθμίσεων».</li>
+ <li><b>Θέλω να ξεκινήσω από την αρχή:</b> κράτα πατημένο το κουμπί <b>BOOT</b> του Node B για 5 δευτερόλεπτα, μέχρι το RGB LED να αναβοσβήσει κόκκινο.</li>
+</ul>
+<p><small>Αναλυτικός οδηγός με εικόνες και όλος ο κώδικας: <a href="https://github.com/Gyuri1999/ha-mqtt-scanner">github.com/Gyuri1999/ha-mqtt-scanner</a></small></p>
+</div>
+
+</div></body></html>

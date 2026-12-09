@@ -8,17 +8,34 @@
 //
 //     Από LoRa:
 //       • νερό        -> publish στο MQTT
-//       • κουμπί      -> toggle LED_LORA + publish στο MQTT
+//       • κουμπί      -> ανάβει/σβήνει το LED_LORA + publish στο MQTT
 //
 //     Από Zigbee:
 //       • φλόγα       -> ανάβει LED/buzzer alarm + publish στο MQTT
-//       • κουμπί      -> toggle LED_ZB + publish στο MQTT
+//       • κουμπί      -> ανάβει/σβήνει το LED_ZB + publish στο MQTT
 //       • ποτενσιόμ.  -> αλλάζει χρώμα το RGB + publish στο MQTT
 //
 //  2. Στέλνει ΟΛΑ στον MQTT broker μέσω WiFi. Κάθε μήνυμα έχει το
 //     πεδίο "source" που λέει από πού ήρθε: "LoRa" ή "Zigbee".
 //
-//  MQTT TOPICS
+//  3. ΔΟΥΛΕΥΕΙ ΣΑΝ ΕΤΟΙΜΟ ΠΡΟΪΟΝ (έκδοση 2):
+//     • Δεν γράφεις WiFi / MQTT μέσα στον κώδικα. Στην πρώτη εκκίνηση
+//       η πλακέτα βγάζει δικό της WiFi "LoRaZigbee-XXXX". Συνδέεσαι με
+//       το κινητό, ανοίγει μια σελίδα και γράφεις εκεί τις ρυθμίσεις.
+//       Αποθηκεύονται στη μνήμη της πλακέτας (NVS) και μένουν για πάντα.
+//     • Μόλις συνδεθεί στον MQTT server, "συστήνεται" μόνη της στο Home
+//       Assistant (MQTT Discovery): η συσκευή και οι αισθητήρες της
+//       εμφανίζονται χωρίς να γράψεις τίποτα.
+//     • Κρατάς πατημένο το κουμπί BOOT 5 s = επαναφορά εργοστασίου.
+//     • Στο http://<IP της πλακέτας>/ υπάρχει σελίδα κατάστασης.
+//     • ΕΛΕΓΧΟΣ ΑΠΟ ΤΟ HOME ASSISTANT: το LED LoRa και το LED Zigbee
+//       εμφανίζονται ως διακόπτες, και το RGB ως λάμπα με χρώμα. Τα
+//       ανάβεις / σβήνεις από το Home Assistant, και τα κουμπιά του
+//       Node A συνεχίζουν να δουλεύουν κανονικά.
+//     • "Ζευγαρώνει" με το πρώτο Node A που θα ακούσει και αγνοεί τα
+//       υπόλοιπα, ώστε πολλά κιτ στον ίδιο χώρο να μη μπερδεύονται.
+//
+//  MQTT TOPICS   (το "home" αλλάζει από τη σελίδα ρυθμίσεων)
 //  -----------
 //   home/lora/water     {"source":"LoRa","sensor":"water","raw":..,"pct":..,"rssi":..,"snr":..}
 //   home/lora/led       {"source":"LoRa","sensor":"button","led":"ON"/"OFF","rssi":..}
@@ -26,6 +43,14 @@
 //   home/zigbee/led     {"source":"Zigbee","sensor":"button","led":"ON"/"OFF"}
 //   home/zigbee/rgb     {"source":"Zigbee","sensor":"potentiometer","r":..,"g":..,"b":..}
 //   home/status         όλα μαζί κάθε 30 s, χωρισμένα σε "lora" και "zigbee"
+//   home/rgb/state      κατάσταση του RGB για το Home Assistant (ON/OFF + χρώμα)
+//   home/cmd/lora_led   <- ΕΝΤΟΛΗ από το Home Assistant: "ON" / "OFF"
+//   home/cmd/zb_led     <- ΕΝΤΟΛΗ από το Home Assistant: "ON" / "OFF"
+//   home/cmd/rgb        <- ΕΝΤΟΛΗ: {"state":"ON","color":{"r":255,"g":0,"b":0}}
+//   home/lora/button    {"event_type":"press"}  κάθε φορά που πατιέται το κουμπί LoRa
+//   home/zigbee/button  {"event_type":"press"}  κάθε φορά που πατιέται το κουμπί Zigbee
+//   home/cmd/lora_btn   <- "PRESS": το Home Assistant "πατάει" το κουμπί LoRa
+//   home/cmd/zb_btn     <- "PRESS": το Home Assistant "πατάει" το κουμπί Zigbee
 //   home/nodeB/online   "online" / "offline" (το "offline" το στέλνει ο broker
 //                       μόνος του αν χαθεί το Node B — Last Will)
 //
@@ -42,19 +67,21 @@
 //  ------------------------------
 //    Board:        ESP32C6 Dev Module
 //    Zigbee mode:  Zigbee ED (end device)
-//    Partition:    Zigbee 4MB with spiffs
+//    Partition:    Custom (το partitions.csv δίπλα σε αυτό το αρχείο)
+//    USB CDC On Boot: Enabled
 //    Την 1η φορά:  Erase All Flash Before Sketch Upload = Enabled
 //
 //  ΒΙΒΛΙΟΘΗΚΕΣ
 //  -----------
 //    LoRa (Sandeep Mistry), PubSubClient (Nick O'Leary)
-//    Zigbee, WiFi — έρχονται μαζί με το ESP32 core 3.x
+//    Zigbee, WiFi, WebServer, DNSServer, Preferences — έρχονται μαζί
+//    με το ESP32 core 3.x
 // =====================================================================
 
 // ---------------------------------------------------------------------
 //  ΔΙΑΚΟΠΤΗΣ ZIGBEE
 //   1 = κανονική λειτουργία (LoRa + Zigbee -> MQTT)
-//       Tools: Zigbee mode = Zigbee ED, Partition = Zigbee 4MB with spiffs
+//       Tools: Zigbee mode = Zigbee ED, Partition = Custom
 //   0 = ΜΟΝΟ LoRa -> MQTT (το ράδιο 2.4 GHz μένει ολόκληρο για το WiFi)
 //       Tools: Zigbee mode = Disabled, Partition = Default 4MB
 // ---------------------------------------------------------------------
@@ -67,27 +94,45 @@
 #include <SPI.h>
 #include <LoRa.h>
 #include <WiFi.h>
+#include <WebServer.h>      // μικρός web server (σελίδα ρυθμίσεων / κατάστασης)
+#include <DNSServer.h>      // για να ανοίγει ΜΟΝΗ ΤΗΣ η σελίδα στο κινητό
+#include <Preferences.h>    // μόνιμη αποθήκευση ρυθμίσεων στη flash (NVS)
 #include <PubSubClient.h>   // MQTT client
 #include "esp_sleep.h"      // για το "καθάρισμα" του ράδιου στην εκκίνηση
 #if USE_ZIGBEE
 #include "Zigbee.h"
 #include "esp_coexist.h"   // συνύπαρξη WiFi + Zigbee στο ίδιο ράδιο
 #endif
+#include "portal.h"         // το HTML των σελίδων
+
+#define FW_VERSION "2.2.2"
 
 // ---------------------------------------------------------------------
-//  WiFi / MQTT — ΑΛΛΑΞΕ ΤΑ ΜΕ ΤΑ ΔΙΚΑ ΣΟΥ
+//  ΡΥΘΜΙΣΕΙΣ — ΔΕΝ γράφονται πια εδώ!
 // ---------------------------------------------------------------------
-const char* WIFI_SSID = "YOUR_WIFI";
-const char* WIFI_PASS = "YOUR_PASS";
-const char* MQTT_HOST = "192.168.1.100";   // IP του Home Assistant (εκεί τρέχει το Mosquitto add-on)
-const int   MQTT_PORT = 1883;
-const char* MQTT_ID   = "esp32c6-nodeB";   // μοναδικό όνομα client στον broker
+//  Τις δίνει ο χρήστης από τη σελίδα ρυθμίσεων και αποθηκεύονται στη
+//  flash με τη βιβλιοθήκη Preferences. Έτσι ο ίδιος κώδικας δουλεύει σε
+//  κάθε σπίτι, και στο GitHub δεν ανεβαίνει ποτέ κανένας κωδικός.
+struct Config {
+  String ssid, wpass;            // WiFi
+  String mhost, muser, mpass;    // MQTT server
+  uint16_t mport = 1883;
+  String base = "home";          // πρώτο κομμάτι των topics
+  String pair;                   // ID του Node A με το οποίο "ζευγάρωσε"
+  bool   verified = false;       // true = συνδέθηκε τουλάχιστον μία φορά στο WiFi
+} cfg;
 
-// Το Mosquitto add-on του Home Assistant ΔΕΝ δέχεται ανώνυμες συνδέσεις.
-// Φτιάξε έναν χρήστη στο HA (Settings -> People -> Users, π.χ. "mqtt-nodeb")
-// και βάλε εδώ το username / password του.
-const char* MQTT_USER = "mqtt-nodeb";
-const char* MQTT_PASS = "YOUR_MQTT_PASSWORD";
+Preferences prefs;
+WebServer   web(80);
+DNSServer   dns;
+
+String devId;                    // 4 τελευταία ψηφία της MAC, π.χ. "A1B2"
+String apName;                   // "LoRaZigbee-A1B2"
+bool   portalMode = false;       // true = λειτουργία ρύθμισης (δικό της WiFi)
+String portalMsg;                // μήνυμα λάθους πάνω από τη φόρμα
+uint32_t restartAt = 0;          // αν != 0: κάνε restart όταν φτάσει αυτή η ώρα
+
+#define BOOT_BTN 9               // το κουμπί BOOT της πλακέτας (πατημένο = LOW)
 
 // ---------------------------------------------------------------------
 //  PINS: SX1278 LoRa  (ίδια με Node A)
@@ -156,6 +201,12 @@ volatile uint8_t rgbR = 0, rgbG = 0, rgbB = 0;
 volatile bool    rgbDirty = false;
 volatile uint32_t rgbChangedAt = 0;  // πότε ήρθε η τελευταία αλλαγή χρώματος
 
+// Κουμπί Zigbee: το callback σημειώνει "πατήθηκε" και το loop() το στέλνει
+// στο MQTT. Όταν την αλλαγή την κάνει το Home Assistant (όχι το κουμπί),
+// το zbFromHA είναι true και ΔΕΝ το μετράμε για πάτημα.
+volatile bool zbBtnPressed = false;
+volatile bool zbFromHA     = false;
+
 // Ποια κομμάτια ξεκίνησαν σωστά (αν λείπει κάτι, τα υπόλοιπα δουλεύουν)
 bool loraOk = false;
 bool zbOk   = false;
@@ -209,6 +260,7 @@ void onLedZbChange(bool state) {
   digitalWrite(LED_ZB, state);
   zbLedState = state;
   zbLedDirty = true;
+  if (!zbFromHA) zbBtnPressed = true;   // ήρθε από το Node A = πατήθηκε το κουμπί
 }
 
 // Αλλαγή κατάστασης flame sensor στο Node A (endpoint 12).
@@ -219,11 +271,47 @@ void onFlameChange(bool state) {
 }
 
 // =====================================================================
+//  ΡΥΘΜΙΣΕΙΣ: φόρτωμα / αποθήκευση στη flash
+// =====================================================================
+//  Η Preferences δουλεύει σαν μικρό λεξικό: κλειδί -> τιμή. Ό,τι
+//  γράψεις μένει και μετά το κόψιμο ρεύματος.
+void loadConfig() {
+  prefs.begin("cfg", true);                    // true = μόνο διάβασμα
+  cfg.ssid     = prefs.getString("ssid", "");
+  cfg.wpass    = prefs.getString("wpass", "");
+  cfg.mhost    = prefs.getString("mhost", "");
+  cfg.mport    = prefs.getUShort("mport", 1883);
+  cfg.muser    = prefs.getString("muser", "");
+  cfg.mpass    = prefs.getString("mpass", "");
+  cfg.base     = prefs.getString("base", "home");
+  cfg.pair     = prefs.getString("pair", "");
+  cfg.verified = prefs.getBool("ok", false);
+  prefs.end();
+}
+
+void saveConfig() {
+  prefs.begin("cfg", false);
+  prefs.putString("ssid", cfg.ssid);
+  prefs.putString("wpass", cfg.wpass);
+  prefs.putString("mhost", cfg.mhost);
+  prefs.putUShort("mport", cfg.mport);
+  prefs.putString("muser", cfg.muser);
+  prefs.putString("mpass", cfg.mpass);
+  prefs.putString("base", cfg.base);
+  prefs.putString("pair", cfg.pair);
+  prefs.putBool("ok", cfg.verified);
+  prefs.end();
+}
+
+// Έχουμε τα ελάχιστα για να δουλέψουμε; (όνομα WiFi + διεύθυνση MQTT)
+bool configured() { return cfg.ssid.length() > 0 && cfg.mhost.length() > 0; }
+
+// =====================================================================
 //  WiFi / MQTT
 // =====================================================================
 
-// Σύνδεση στο WiFi με όριο 15 s (για να μην κολλάει για πάντα).
-void connectWiFi() {
+// Σύνδεση στο WiFi με όριο 20 s (για να μην κολλάει για πάντα).
+bool connectWiFi() {
   // Όταν αποτυγχάνει η σύνδεση, τυπώνουμε τον ΛΟΓΟ (reason code).
   // Συνηθισμένοι: 15/204 = λάθος κωδικός, 201 = δεν βρέθηκε το δίκτυο,
   // 2/202 = πρόβλημα αυθεντικοποίησης/ασφάλειας.
@@ -235,77 +323,582 @@ void connectWiFi() {
     }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
   }
   WiFi.mode(WIFI_STA);
-  WiFi.begin(WIFI_SSID, WIFI_PASS);
+  WiFi.setHostname(("lorazigbee-" + devId).c_str());
+  WiFi.begin(cfg.ssid.c_str(), cfg.wpass.c_str());
   Serial.print("WiFi");
   uint32_t t = millis();
-  while (WiFi.status() != WL_CONNECTED && millis() - t < 15000) {
+  while (WiFi.status() != WL_CONNECTED && millis() - t < 20000) {
     delay(500);
     Serial.print(".");
   }
   if (WiFi.status() == WL_CONNECTED) {
     Serial.print(" OK, IP: ");
     Serial.println(WiFi.localIP());
-  } else {
-    Serial.println(" FAILED (θα ξαναδοκιμάσει)");
+    return true;
+  }
+  Serial.println(" FAILED");
+  return false;
+}
+
+// Βοηθητική: publish στο MQTT + εκτύπωση στο Serial Monitor.
+// Το topic είναι "<base>/<sub>", π.χ. "home/lora/water".
+// retain = true: ο broker κρατάει το τελευταίο μήνυμα κάθε topic, ώστε
+// όταν κάνεις restart το Home Assistant να δείχνει αμέσως την τελευταία
+// τιμή αντί για "Unknown".
+void pub(const char* sub, const char* payload) {
+  String topic = cfg.base + "/" + sub;
+  if (mqtt.connected()) mqtt.publish(topic.c_str(), payload, true);
+  Serial.printf("[MQTT] %s  %s\n", topic.c_str(), payload);
+}
+
+// Στέλνει ένα "γεγονός" (πατήθηκε κουμπί). ΧΩΡΙΣ retain: αν ο broker το
+// κρατούσε, το Home Assistant θα νόμιζε ότι το κουμπί ξαναπατήθηκε κάθε
+// φορά που κάνει restart.
+void pubEvent(const char* sub) {
+  String topic = cfg.base + "/" + sub;
+  if (mqtt.connected()) mqtt.publish(topic.c_str(), "{\"event_type\":\"press\"}", false);
+  Serial.printf("[MQTT] %s  press\n", topic.c_str());
+}
+
+// ---------------------------------------------------------------------
+//  MQTT DISCOVERY — το Node B "συστήνεται" μόνο του στο Home Assistant
+// ---------------------------------------------------------------------
+//  Το Home Assistant ακούει στο topic  homeassistant/<είδος>/<id>/config.
+//  Αν στείλουμε εκεί ένα JSON που περιγράφει έναν αισθητήρα (όνομα, από
+//  ποιο topic παίρνει τιμή, μονάδα), τον φτιάχνει μόνο του. Όλοι οι
+//  αισθητήρες δηλώνουν την ίδια "device", άρα στο HA εμφανίζονται μαζί
+//  κάτω από μία συσκευή: "LoRa Zigbee Gateway XXXX".
+//
+//    comp  = "sensor" (τιμή) ή "binary_sensor" (ναι/όχι)
+//    key   = σύντομο όνομα για το μοναδικό id
+//    sub   = το topic (χωρίς το base) από όπου έρχεται η τιμή
+//    extra = επιπλέον πεδία JSON (μονάδα, εικονίδιο, πώς βγαίνει η τιμή)
+//    remove = true: στέλνει ΚΕΝΟ μήνυμα = "σβήσε αυτόν τον αισθητήρα"
+void discover(const char* comp, const char* key, const char* name,
+              const char* sub, const String& extra, bool remove) {
+  String uid   = "lzgw_" + devId + "_" + key;
+  String topic = String("homeassistant/") + comp + "/" + uid + "/config";
+  if (remove) { mqtt.publish(topic.c_str(), "", true); return; }
+
+  String p = "{\"name\":\"" + String(name) + "\",\"unique_id\":\"" + uid + "\",";
+  // (τα "button" του Home Assistant δεν έχουν κατάσταση, άρα ούτε state_topic)
+  if (sub[0]) p += "\"state_topic\":\"" + cfg.base + "/" + sub + "\",";
+  p += extra;
+  // Όταν το Node B χαθεί, το HA δείχνει τους αισθητήρες "μη διαθέσιμους".
+  // (Εκτός από τον ίδιο τον αισθητήρα "σύνδεση", που πρέπει να δείχνει offline.)
+  if (strcmp(key, "online") != 0)
+    p += "\"availability_topic\":\"" + cfg.base + "/nodeB/online\",";
+  p += "\"device\":{\"identifiers\":[\"lzgw_" + devId + "\"],"
+       "\"name\":\"LoRa Zigbee Gateway " + devId + "\","
+       "\"manufacturer\":\"Thesis\",\"model\":\"ESP32-C6 + SX1278\","
+       "\"sw_version\":\"" FW_VERSION "\","
+       "\"configuration_url\":\"http://" + WiFi.localIP().toString() + "/\"}}";
+  if (!mqtt.publish(topic.c_str(), p.c_str(), true))
+    Serial.printf("[discovery] ΑΠΕΤΥΧΕ: %s (%u bytes)\n", key, p.length());
+}
+
+void publishDiscovery(bool remove) {
+  const String M = "\"state_class\":\"measurement\",";
+  discover("sensor", "water_pct", "Νερό", "lora/water",
+    "\"value_template\":\"{{ value_json.pct }}\",\"unit_of_measurement\":\"%\",\"icon\":\"mdi:water-percent\"," + M, remove);
+  discover("sensor", "water_raw", "Νερό (ωμή τιμή)", "lora/water",
+    "\"value_template\":\"{{ value_json.raw }}\",\"icon\":\"mdi:water\",\"entity_category\":\"diagnostic\"," + M, remove);
+  discover("sensor", "lora_rssi", "LoRa σήμα (RSSI)", "lora/water",
+    "\"value_template\":\"{{ value_json.rssi }}\",\"unit_of_measurement\":\"dBm\",\"device_class\":\"signal_strength\",\"entity_category\":\"diagnostic\"," + M, remove);
+  discover("sensor", "lora_snr", "LoRa SNR", "lora/water",
+    "\"value_template\":\"{{ value_json.snr }}\",\"unit_of_measurement\":\"dB\",\"icon\":\"mdi:signal\",\"entity_category\":\"diagnostic\"," + M, remove);
+  // Διακόπτες (switch): το HA δείχνει κουμπί on/off. Όταν το πατάς, το HA
+  // στέλνει "ON" ή "OFF" στο command_topic, και εμείς το ακούμε (δες
+  // onMqttMessage). Την κατάσταση τη διαβάζει από το ίδιο topic όπου
+  // ήδη γράφουμε όταν πατιέται το κουμπί στο Node A.
+  const String SW = "\"value_template\":\"{{ value_json.led }}\",\"payload_on\":\"ON\",\"payload_off\":\"OFF\","
+                    "\"state_on\":\"ON\",\"state_off\":\"OFF\",\"icon\":\"mdi:led-on\",";
+  discover("switch", "lora_led", "LED LoRa", "lora/led",
+    SW + "\"command_topic\":\"" + cfg.base + "/cmd/lora_led\",", remove);
+  discover("switch", "zb_led", "LED Zigbee", "zigbee/led",
+    SW + "\"command_topic\":\"" + cfg.base + "/cmd/zb_led\",", remove);
+  // Λάμπα με χρώμα (light, "σχήμα JSON"): το HA στέλνει π.χ.
+  //   {"state":"ON","color":{"r":255,"g":0,"b":0}}   ή   {"state":"OFF"}
+  discover("light", "rgb_light", "RGB LED", "rgb/state",
+    "\"schema\":\"json\",\"command_topic\":\"" + cfg.base + "/cmd/rgb\","
+    "\"supported_color_modes\":[\"rgb\"],\"icon\":\"mdi:led-strip-variant\",", remove);
+  // Τα ΚΟΥΜΠΙΑ του Node A, με δύο τρόπους:
+  //  α) "event": το HA δείχνει πότε πατήθηκε τελευταία φορά το πραγματικό
+  //     κουμπί, και μπορείς να το βάλεις σε αυτοματισμό ("όταν πατηθεί...").
+  //  β) "button": ένα κουμπί ΜΕΣΑ στο HA που κάνει ό,τι και το πραγματικό.
+  const String EV = "\"event_types\":[\"press\"],\"device_class\":\"button\",\"icon\":\"mdi:gesture-tap-button\",";
+  discover("event", "lora_btn", "Κουμπί LoRa", "lora/button", EV, remove);
+  discover("event", "zb_btn", "Κουμπί Zigbee", "zigbee/button", EV, remove);
+  discover("button", "lora_press", "Πάτα το κουμπί LoRa", "",
+    "\"command_topic\":\"" + cfg.base + "/cmd/lora_btn\",\"payload_press\":\"PRESS\",\"icon\":\"mdi:gesture-tap\",", remove);
+  discover("button", "zb_press", "Πάτα το κουμπί Zigbee", "",
+    "\"command_topic\":\"" + cfg.base + "/cmd/zb_btn\",\"payload_press\":\"PRESS\",\"icon\":\"mdi:gesture-tap\",", remove);
+  // Στην έκδοση 2.0.0 τα δύο LED ήταν "binary_sensor" (μόνο ένδειξη).
+  // Τα σβήνουμε για να μη μείνουν διπλά στο Home Assistant.
+  discover("binary_sensor", "lora_led", "", "", "", true);
+  discover("binary_sensor", "zb_led", "", "", "", true);
+  discover("binary_sensor", "flame", "Φλόγα", "zigbee/flame",
+    "\"value_template\":\"{{ value_json.state }}\",\"payload_on\":\"FIRE\",\"payload_off\":\"OK\",\"device_class\":\"smoke\",\"icon\":\"mdi:fire\",", remove);
+  discover("sensor", "rgb", "Χρώμα RGB", "zigbee/rgb",
+    "\"value_template\":\"{{ '#%02x%02x%02x' | format(value_json.r, value_json.g, value_json.b) }}\",\"icon\":\"mdi:palette\",", remove);
+  discover("binary_sensor", "online", "Σύνδεση", "nodeB/online",
+    "\"payload_on\":\"online\",\"payload_off\":\"offline\",\"device_class\":\"connectivity\",\"entity_category\":\"diagnostic\",", remove);
+  if (!remove) Serial.println("[discovery] το Home Assistant ενημερώθηκε (14 οντότητες)");
+}
+
+// ---------------------------------------------------------------------
+//  ΕΝΤΟΛΕΣ ΑΠΟ ΤΟ HOME ASSISTANT
+// ---------------------------------------------------------------------
+//  Μέχρι τώρα το Node B μόνο ΕΣΤΕΛΝΕ στο MQTT. Τώρα και ΑΚΟΥΕΙ: κάνει
+//  subscribe στο <base>/cmd/# και όταν το Home Assistant γράψει εκεί,
+//  η PubSubClient καλεί αυτή τη συνάρτηση (μέσα από το mqtt.loop(),
+//  άρα στο ίδιο νήμα με το loop(): είναι ασφαλές να πειράξουμε LED).
+bool    rgbOn = true;                   // "αναμμένη" η λάμπα RGB;
+uint8_t rgbWantR = 255, rgbWantG = 255, rgbWantB = 255;   // το χρώμα της όταν είναι αναμμένη
+
+// ---------------------------------------------------------------------
+//  ΜΝΗΜΗ ΜΕΤΑ ΑΠΟ ΕΠΑΝΕΚΚΙΝΗΣΗ
+// ---------------------------------------------------------------------
+//  Όταν το Node B ξαναξεκινάει (ρεύμα, RESET), τα LED σβήνουν και το RGB
+//  γίνεται άσπρο, ενώ το Home Assistant δείχνει ακόμα την παλιά κατάσταση.
+//  Λύση χωρίς να γράφουμε συνέχεια στη flash: ο ίδιος ο MQTT broker
+//  θυμάται το τελευταίο μήνυμα κάθε topic (retain). Στην πρώτη σύνδεση
+//  κάνουμε για λίγο subscribe στα ΔΙΚΑ ΜΑΣ topics κατάστασης, ο broker
+//  μας στέλνει τις τελευταίες τιμές, και τις ξαναεφαρμόζουμε.
+uint32_t restoreUntil = 0;              // != 0: μαζεύουμε τις παλιές τιμές μέχρι τότε
+int8_t   restLora = -1, restZb = -1;    // -1 = δεν ήρθε τίποτα, 0 = OFF, 1 = ON
+String   restRgb;                       // το τελευταίο μήνυμα του <base>/rgb/state
+
+void onMqttMessage(char* topic, uint8_t* payload, unsigned int len) {
+  String t(topic), msg;
+  for (unsigned int i = 0; i < len && i < 200; i++) msg += (char)payload[i];
+
+  // Δεν είναι εντολή αλλά παλιά κατάσταση από τον broker: κράτα τη για μετά.
+  if (!t.startsWith(cfg.base + "/cmd/")) {
+    if (restoreUntil) {
+      if (t.endsWith("/lora/led"))        restLora = msg.indexOf("\"ON\"") >= 0;
+      else if (t.endsWith("/zigbee/led")) restZb   = msg.indexOf("\"ON\"") >= 0;
+      else if (t.endsWith("/rgb/state"))  restRgb  = msg;
+    }
+    return;
+  }
+  String cmd = t.substring(cfg.base.length() + 5);      // ό,τι ακολουθεί το "<base>/cmd/"
+  Serial.printf("[HA -> %s] %s\n", cmd.c_str(), msg.c_str());
+
+  // "Πάτημα" κουμπιού από το Home Assistant = άλλαξε την κατάσταση του LED,
+  // ακριβώς όπως το πραγματικό κουμπί. Το μετατρέπουμε σε ON / OFF και
+  // αφήνουμε τον παρακάτω κώδικα να το εκτελέσει.
+  if (cmd == "lora_btn") { cmd = "lora_led"; msg = loraLedState ? "OFF" : "ON"; }
+  if (cmd == "zb_btn")   { cmd = "zb_led";   msg = zbLedState   ? "OFF" : "ON"; }
+
+  if (cmd == "lora_led") {
+    loraLedState = (msg == "ON");
+    digitalWrite(LED_LORA, loraLedState);
+    char p[96];
+    snprintf(p, sizeof(p), "{\"source\":\"LoRa\",\"sensor\":\"button\",\"led\":\"%s\",\"rssi\":%d}",
+             loraLedState ? "ON" : "OFF", lastRssi);
+    pub("lora/led", p);                 // επιβεβαίωση: το HA βλέπει τη νέα κατάσταση
+  }
+  else if (cmd == "zb_led") {
+    bool on = (msg == "ON");
+#if USE_ZIGBEE
+    // Το λέμε ΚΑΙ στο Zigbee endpoint, ώστε το επόμενο "άλλαξε" (toggle)
+    // από το κουμπί του Node A να ξεκινήσει από τη σωστή κατάσταση.
+    // Η setLight() καλεί μόνη της το onLedZbChange (ανάβει LED + publish).
+    zbFromHA = true;                    // "αυτή η αλλαγή δεν είναι πάτημα κουμπιού"
+    if (zbOk) zbLed.setLight(on); else onLedZbChange(on);
+    zbFromHA = false;
+    return;
+#endif
+    onLedZbChange(on);
+  }
+  else if (cmd == "rgb") {
+    // Απλό διάβασμα του JSON, όπως στα πακέτα LoRa
+    if (msg.indexOf("\"OFF\"") >= 0) rgbOn = false;
+    else if (msg.indexOf("\"ON\"") >= 0) rgbOn = true;
+    if (msg.indexOf("\"color\"") >= 0) {
+      rgbWantR = constrain(jsonInt(msg, "\"r\":", rgbWantR), 0, 255);
+      rgbWantG = constrain(jsonInt(msg, "\"g\":", rgbWantG), 0, 255);
+      rgbWantB = constrain(jsonInt(msg, "\"b\":", rgbWantB), 0, 255);
+    }
+    if (rgbOn) { rgbR = rgbWantR; rgbG = rgbWantG; rgbB = rgbWantB; }
+    else       { rgbR = rgbG = rgbB = 0; }
+    writeRgb(rgbR, rgbG, rgbB);
+    rgbChangedAt = millis() - 150;      // publish αμέσως (χωρίς την αναμονή του Zigbee)
+    rgbDirty = true;
   }
 }
 
 // Σύνδεση στο MQTT χωρίς να μπλοκάρει: δοκιμάζει το πολύ κάθε 3 s.
 // Ορίζουμε και "Last Will": αν το Node B χαθεί ξαφνικά, ο broker
-// γράφει μόνος του "offline" στο home/nodeB/online.
+// γράφει μόνος του "offline" στο <base>/nodeB/online.
+int mqttLastRc = 0;                       // για τη σελίδα κατάστασης
 void ensureMQTT() {
   static uint32_t lastTry = 0;
   if (mqtt.connected() || WiFi.status() != WL_CONNECTED) return;
   if (millis() - lastTry < 3000) return;
   lastTry = millis();
 
-  //           client id, user, pass, will topic,          qos, retain, will msg
-  if (mqtt.connect(MQTT_ID, MQTT_USER, MQTT_PASS, "home/nodeB/online", 0, true, "offline")) {
+  String id   = "lz-gw-" + devId;         // μοναδικό όνομα client στον broker
+  String will = cfg.base + "/nodeB/online";
+  //           client id, user, pass, will topic, qos, retain, will msg
+  if (mqtt.connect(id.c_str(), cfg.muser.c_str(), cfg.mpass.c_str(), will.c_str(), 0, true, "offline")) {
     Serial.println("MQTT connected");
-    mqtt.publish("home/nodeB/online", "online", true);   // retained
+    mqttLastRc = 0;
+    mqtt.publish(will.c_str(), "online", true);   // retained
+    mqtt.subscribe((cfg.base + "/cmd/#").c_str());   // άκου τις εντολές του Home Assistant
+    static bool restoredOnce = false;
+    if (!restoredOnce) {                 // μόνο στην πρώτη σύνδεση μετά την εκκίνηση
+      restoredOnce = true;
+      restoreUntil = millis() + 2000;
+      mqtt.subscribe((cfg.base + "/lora/led").c_str());
+      mqtt.subscribe((cfg.base + "/zigbee/led").c_str());
+      mqtt.subscribe((cfg.base + "/rgb/state").c_str());
+    }
+    publishDiscovery(false);
   } else {
-    Serial.printf("MQTT failed rc=%d\n", mqtt.state());
+    mqttLastRc = mqtt.state();
+    // 4 = λάθος χρήστης/κωδικός, 5 = δεν επιτρέπεται, -2 = δεν απαντά ο server
+    Serial.printf("MQTT failed rc=%d\n", mqttLastRc);
   }
 }
 
-// Βοηθητική: publish στο MQTT + εκτύπωση στο Serial Monitor.
-// retain = true: ο broker κρατάει το τελευταίο μήνυμα κάθε topic, ώστε
-// όταν κάνεις restart το Home Assistant να δείχνει αμέσως την τελευταία
-// τιμή αντί για "Unknown".
-void pub(const char* topic, const char* payload) {
-  if (mqtt.connected()) mqtt.publish(topic, payload, true);
-  Serial.printf("[MQTT] %s  %s\n", topic, payload);
+// =====================================================================
+//  WEB SERVER — σελίδα ρυθμίσεων και σελίδα κατάστασης
+// =====================================================================
+
+// Κάνει ένα κείμενο ασφαλές για να μπει μέσα σε HTML (π.χ. όνομα WiFi με ").
+String esc(const String& in) {
+  String o;
+  for (char c : in) {
+    if (c == '&') o += "&amp;";
+    else if (c == '<') o += "&lt;";
+    else if (c == '>') o += "&gt;";
+    else if (c == '"') o += "&quot;";
+    else o += c;
+  }
+  return o;
+}
+
+String pageHead() {
+  String h = FPSTR(PAGE_HEAD);
+  h.replace("%ID%", devId);
+  h.replace("%VER%", FW_VERSION);
+  return h;
+}
+
+String netsHtml;      // τα WiFi που βρήκε η σάρωση (για να τα πατάς αντί να γράφεις)
+
+// Η φόρμα ρυθμίσεων. Οι κωδικοί ΔΕΝ στέλνονται ποτέ πίσω στον browser:
+// αν αφήσεις το πεδίο κενό, κρατιέται ο παλιός.
+void handleForm() {
+  String p = pageHead() + FPSTR(PAGE_FORM);
+  p.replace("%MSG%", portalMsg.length() ? "<div class=\"err\">" + portalMsg + "</div>" : "");
+  p.replace("%SSID%", esc(cfg.ssid));
+  p.replace("%NETS%", netsHtml);
+  p.replace("%WPH%", cfg.wpass.length() ? "(άφησέ το κενό για να μείνει ο ίδιος)" : "");
+  p.replace("%MHOST%", esc(cfg.mhost));
+  p.replace("%MPORT%", String(cfg.mport));
+  p.replace("%MUSER%", esc(cfg.muser));
+  p.replace("%MPH%", cfg.mpass.length() ? "(άφησέ το κενό για να μείνει ο ίδιος)" : "");
+  p.replace("%BASE%", esc(cfg.base));
+  p.replace("%BACK%", portalMode ? "" : "<a class=\"btn gray\" href=\"/\">Πίσω χωρίς αλλαγές</a>");
+  web.send(200, "text/html; charset=utf-8", p);
+}
+
+// Πατήθηκε "Αποθήκευση".
+void handleSave() {
+  String ssid = web.arg("ssid"); ssid.trim();
+  String host = web.arg("mhost"); host.trim();
+  if (ssid.length() == 0 || host.length() == 0) {
+    portalMsg = "Συμπλήρωσε το όνομα του WiFi και τη διεύθυνση του MQTT server.";
+    handleForm();
+    return;
+  }
+  // Κενός κωδικός = "κράτα τον παλιό" (μόνο αν δεν άλλαξε το δίκτυο)
+  String wpass = web.arg("wpass");
+  if (wpass.length() > 0 || ssid != cfg.ssid) cfg.wpass = wpass;
+  String mpass = web.arg("mpass");
+  if (mpass.length() > 0) cfg.mpass = mpass;
+
+  cfg.ssid  = ssid;
+  cfg.mhost = host;
+  int port  = web.arg("mport").toInt();
+  cfg.mport = (port > 0 && port < 65536) ? port : 1883;
+  cfg.muser = web.arg("muser"); cfg.muser.trim();
+  String base = web.arg("base"); base.trim();
+  while (base.endsWith("/")) base.remove(base.length() - 1);
+  cfg.base = base.length() ? base : "home";
+  cfg.verified = false;                 // θα επιβεβαιωθεί στην επόμενη σύνδεση
+  saveConfig();
+  Serial.println("[ρυθμίσεις] αποθηκεύτηκαν, restart");
+
+  String p = pageHead() + FPSTR(PAGE_SAVED);
+  p.replace("%SSID%", esc(cfg.ssid));
+  p.replace("%AP%", apName);
+  p.replace("%ID%", devId);
+  web.send(200, "text/html; charset=utf-8", p);
+  restartAt = millis() + 2000;          // άφησε χρόνο να φτάσει η σελίδα στο κινητό
+}
+
+String yesNo(bool ok, const String& yes, const String& no) {
+  return ok ? "<span class=\"g\">" + yes + "</span>" : "<span class=\"r\">" + no + "</span>";
+}
+
+// Η σελίδα κατάστασης (μόνο στην κανονική λειτουργία).
+void handleStatus() {
+  String p = pageHead() + FPSTR(PAGE_STATUS);
+  p.replace("%WIFI%", yesNo(WiFi.status() == WL_CONNECTED,
+            esc(cfg.ssid) + " · " + WiFi.localIP().toString() + " · " + String(WiFi.RSSI()) + " dBm", "όχι συνδεδεμένο"));
+  p.replace("%MQTT%", yesNo(mqtt.connected(), esc(cfg.mhost) + ":" + String(cfg.mport),
+            esc(cfg.mhost) + " — όχι συνδεδεμένο (κωδικός λάθους " + String(mqttLastRc) + ")"));
+  p.replace("%LORA%", yesNo(loraOk, waterRaw >= 0 ? "OK · " + String(lastRssi) + " dBm" : "OK · περιμένει το πρώτο πακέτο",
+            "δεν βρέθηκε το SX1278"));
+#if USE_ZIGBEE
+  p.replace("%ZB%", yesNo(zbOk && Zigbee.connected(), "συνδεδεμένο με το Node A", "ψάχνει το Node A"));
+#else
+  p.replace("%ZB%", "απενεργοποιημένο");
+#endif
+  p.replace("%PAIR%", cfg.pair.length() ? cfg.pair : "κανένα ακόμα");
+  uint32_t s = millis() / 1000;
+  p.replace("%UP%", String(s / 3600) + " ώ " + String((s / 60) % 60) + " λ " + String(s % 60) + " δ");
+  p.replace("%WATER%", waterPct >= 0 ? String(waterPct) + " % (ωμή " + String(waterRaw) + ")" : "—");
+  p.replace("%LLED%", loraLedState ? "ON" : "OFF");
+  p.replace("%ZLED%", zbLedState ? "ON" : "OFF");
+  p.replace("%FLAME%", flameState ? "<span class=\"r\">ΦΩΤΙΑ</span>" : "OK");
+  char c[40];
+  snprintf(c, sizeof(c), "R %u · G %u · B %u", rgbR, rgbG, rgbB);
+  p.replace("%RGB%", c);
+  web.send(200, "text/html; charset=utf-8", p);
+}
+
+void startWeb() {
+  web.on("/", HTTP_GET, []() { if (portalMode) handleForm(); else handleStatus(); });
+  web.on("/setup", HTTP_GET, handleForm);
+  web.on("/save", HTTP_POST, handleSave);
+  // Στη λειτουργία ρύθμισης, ό,τι άλλο ζητήσει το κινητό το στέλνουμε
+  // στη φόρμα. Έτσι το κινητό καταλαβαίνει "εδώ θέλει σύνδεση" και
+  // ανοίγει μόνο του τη σελίδα (captive portal).
+  web.onNotFound([]() {
+    if (portalMode) {
+      web.sendHeader("Location", "http://192.168.4.1/", true);
+      web.send(302, "text/plain", "");
+    } else {
+      web.send(404, "text/plain", "404");
+    }
+  });
+  web.begin();
+}
+
+// ---------------------------------------------------------------------
+//  ΛΕΙΤΟΥΡΓΙΑ ΡΥΘΜΙΣΗΣ: η πλακέτα γίνεται η ίδια "router"
+// ---------------------------------------------------------------------
+//  Ξεκινάει όταν δεν υπάρχουν ρυθμίσεις, ή όταν οι νέες ρυθμίσεις δεν
+//  κατάφεραν να συνδεθούν ούτε μία φορά (π.χ. λάθος κωδικός WiFi).
+//  ΔΕΝ ξεκινάμε Zigbee εδώ: το ράδιο 2.4 GHz μένει όλο για το WiFi.
+void startPortal() {
+  portalMode = true;
+  WiFi.mode(WIFI_AP_STA);                // AP = δικό μας δίκτυο, STA = για να σαρώσουμε
+  WiFi.disconnect();
+
+  // Σάρωση: ποια WiFi υπάρχουν γύρω; (τα δείχνουμε για να τα πατάς)
+  netsHtml = "";
+  int n = WiFi.scanNetworks();
+  for (int i = 0; i < n && i < 12; i++) {
+    String s = WiFi.SSID(i);
+    if (s.length() == 0 || netsHtml.indexOf(">" + esc(s) + "<") >= 0) continue;
+    netsHtml += "<a href=\"#\">" + esc(s) + "</a>";
+  }
+  if (netsHtml.length()) netsHtml = "Δίκτυα που βλέπει η συσκευή (πάτα ένα): " + netsHtml;
+  WiFi.scanDelete();
+
+  WiFi.softAP(apName.c_str());           // ανοιχτό δίκτυο, χωρίς κωδικό
+  delay(200);
+  dns.start(53, "*", WiFi.softAPIP());   // κάθε όνομα ιστοσελίδας -> εμάς
+  startWeb();
+  Serial.println();
+  Serial.println("=== ΛΕΙΤΟΥΡΓΙΑ ΡΥΘΜΙΣΗΣ ===");
+  Serial.printf("1. Σύνδεσε το κινητό στο WiFi:  %s  (χωρίς κωδικό)\n", apName.c_str());
+  Serial.println("2. Αν δεν ανοίξει μόνη της η σελίδα, γράψε στον browser:  192.168.4.1");
+  Serial.println("   (ή στείλε εδώ:  help   για ρύθμιση από το USB)");
+}
+
+// ---------------------------------------------------------------------
+//  ΡΥΘΜΙΣΗ ΑΠΟ ΤΟ USB (Serial Monitor) — εναλλακτικά του κινητού
+// ---------------------------------------------------------------------
+//  Γράφεις γραμμές όπως:   set ssid ΤοWiFiΜου     set mhost 192.168.1.50
+//  και στο τέλος:          save
+void handleSerial() {
+  static String line;
+  while (Serial.available()) {
+    char c = Serial.read();
+    if (c == '\r') continue;
+    if (c != '\n') { if (line.length() < 200) line += c; continue; }
+    line.trim();
+    if (line.startsWith("set ")) {
+      int sp = line.indexOf(' ', 4);
+      String k = sp > 0 ? line.substring(4, sp) : line.substring(4);
+      String v = sp > 0 ? line.substring(sp + 1) : "";
+      if      (k == "ssid")  cfg.ssid = v;
+      else if (k == "wpass") cfg.wpass = v;
+      else if (k == "mhost") cfg.mhost = v;
+      else if (k == "mport") cfg.mport = v.toInt() > 0 ? v.toInt() : 1883;
+      else if (k == "muser") cfg.muser = v;
+      else if (k == "mpass") cfg.mpass = v;
+      else if (k == "base")  cfg.base = v.length() ? v : "home";
+      else { Serial.println("άγνωστο κλειδί"); line = ""; continue; }
+      Serial.printf("ok %s\n", k.c_str());           // δεν ξανατυπώνουμε την τιμή (κωδικοί)
+    } else if (line == "save") {
+      cfg.verified = false;
+      saveConfig();
+      Serial.println("αποθηκεύτηκαν, restart");
+      restartAt = millis() + 500;
+    } else if (line == "show") {
+      Serial.printf("id=%s ssid=%s mhost=%s mport=%u muser=%s base=%s pair=%s (οι κωδικοί δεν εμφανίζονται)\n",
+                    devId.c_str(), cfg.ssid.c_str(), cfg.mhost.c_str(), cfg.mport,
+                    cfg.muser.c_str(), cfg.base.c_str(), cfg.pair.c_str());
+    } else if (line == "factory") {
+      factoryReset();
+    } else if (line == "help") {
+      Serial.println("εντολές: set ssid|wpass|mhost|mport|muser|mpass|base <τιμή> · save · show · factory");
+    }
+    line = "";
+  }
+}
+
+// ---------------------------------------------------------------------
+//  ΕΠΑΝΑΦΟΡΑ ΕΡΓΟΣΤΑΣΙΟΥ
+// ---------------------------------------------------------------------
+//  Σβήνει: ρυθμίσεις WiFi/MQTT, το "ζευγάρι" Node A, το δίκτυο Zigbee,
+//  και τους αισθητήρες από το Home Assistant. Μετά η πλακέτα ξεκινάει
+//  σαν καινούρια, σε λειτουργία ρύθμισης.
+void factoryReset() {
+  Serial.println("[RESET] επαναφορά εργοστασίου");
+  if (mqtt.connected()) {
+    publishDiscovery(true);                              // σβήσε τους αισθητήρες από το HA
+    mqtt.publish((cfg.base + "/nodeB/online").c_str(), "", true);
+    mqtt.loop(); delay(300);
+    mqtt.disconnect();
+  }
+  prefs.begin("cfg", false);
+  prefs.clear();
+  prefs.end();
+  for (int i = 0; i < 6; i++) { writeRgb(255, 0, 0); delay(120); writeRgb(0, 0, 0); delay(120); }
+#if USE_ZIGBEE
+  if (zbOk) Zigbee.factoryReset();        // σβήνει το δίκτυο Zigbee και κάνει restart
+#endif
+  ESP.restart();
+}
+
+// Κουμπί BOOT πατημένο 5 s -> επαναφορά εργοστασίου.
+void checkBootButton() {
+  static uint32_t downAt = 0;
+  if (digitalRead(BOOT_BTN) == LOW) {
+    if (downAt == 0) downAt = millis();
+    uint32_t held = millis() - downAt;
+    if (held > 1000) writeRgb((held / 150) % 2 ? 255 : 0, 0, 0);   // κόκκινο που αναβοσβήνει = "κράτα το"
+    if (held > 5000) factoryReset();
+  } else if (downAt != 0) {
+    downAt = 0;
+    writeRgb(rgbR, rgbG, rgbB);           // ακυρώθηκε: γύρνα στο κανονικό χρώμα
+  }
 }
 
 // =====================================================================
-//  LoRa: επεξεργασία ενός πακέτου που ήρθε από το Node A
+//  LoRa
 // =====================================================================
+
+// Διαβάζει έναν αριθμό από JSON χωρίς βιβλιοθήκη: βρίσκει το κλειδί και
+// διαβάζει ό,τι ακολουθεί.  π.χ. jsonInt(msg, "\"raw\":", -1)
+long jsonInt(const String& msg, const char* key, long def) {
+  int i = msg.indexOf(key);
+  return i >= 0 ? msg.substring(i + strlen(key)).toInt() : def;
+}
+
+// Το πεδίο "id":"A1B2" του πακέτου (κενό αν δεν υπάρχει).
+String jsonId(const String& msg) {
+  int i = msg.indexOf("\"id\":\"");
+  if (i < 0) return "";
+  int j = msg.indexOf('"', i + 6);
+  return j > 0 ? msg.substring(i + 6, j) : "";
+}
+
+// Ξεκινάει (ή ΞΑΝΑξεκινάει) το SX1278 με τις ίδιες ρυθμίσεις με το Node A.
+// Σε κάποιες πλακέτες τα καλώδια NSS και RST έχουν μπει ανάποδα
+// (18 <-> 19). Αντί να ψάχνεις, δοκιμάζουμε και τους δύο τρόπους:
+// όποιος απαντήσει, αυτός είναι.
+bool beginLoRa() {
+  SPI.begin(LORA_SCK, LORA_MISO, LORA_MOSI, LORA_NSS);
+  LoRa.setPins(LORA_NSS, LORA_RST, LORA_DIO0);
+  if (!LoRa.begin(LORA_FREQ)) {
+    LoRa.end();                                           // (κλείνει και το SPI)
+    SPI.begin(LORA_SCK, LORA_MISO, LORA_MOSI, LORA_RST);  // ξανά, με τα δικά μας pins
+    LoRa.setPins(LORA_RST, LORA_NSS, LORA_DIO0);          // ανάποδα
+    if (!LoRa.begin(LORA_FREQ)) return false;
+    static bool told = false;
+    if (!told) { told = true; Serial.println("LoRa: τα NSS/RST είναι ανάποδα συνδεδεμένα (19/18) - προσαρμόστηκα"); }
+  }
+  LoRa.setSyncWord(0x34);
+  LoRa.setSpreadingFactor(7);    // ίδιο με το Node A (SF7 = γρήγορο, δες εκεί γιατί)
+  LoRa.setSignalBandwidth(125E3);
+  LoRa.enableCrc();
+  return true;
+}
+
+// Πότε ήρθε το τελευταίο σωστό πακέτο LoRa (για τον "φύλακα" στο loop).
+uint32_t lastLoRaRxAt = 0;
+
+// Επεξεργασία ενός πακέτου που ήρθε από το Node A.
 void handleLoRaPacket(const String& msg) {
-  // ---- Πακέτο νερού: {"type":"water","raw":1234,"pct":30} ----
+  // ---- "Ζευγάρωμα": δεχόμαστε μόνο ΤΟ ΔΙΚΟ ΜΑΣ Node A ----
+  // Κάθε Node A γράφει στα πακέτα το id του. Το πρώτο που θα ακούσουμε
+  // το κρατάμε στη flash. Από εκεί και πέρα αγνοούμε κάθε άλλο, ώστε δύο
+  // κιτ στο ίδιο εργαστήριο να μη μπερδεύονται. Σβήνεται με επαναφορά
+  // εργοστασίου.
+  String id = jsonId(msg);
+  if (id.length()) {
+    if (cfg.pair.length() == 0) {
+      cfg.pair = id;
+      saveConfig();
+      Serial.printf("[LoRa] ζευγάρωσα με το Node A %s\n", id.c_str());
+    } else if (id != cfg.pair) {
+      Serial.printf("[LoRa] πακέτο από ξένο Node A (%s), αγνοείται\n", id.c_str());
+      return;
+    }
+  }
+
+  // ---- Πακέτο νερού: {"type":"water","id":"A1B2","raw":1234,"pct":30} ----
   if (msg.indexOf("\"water\"") >= 0) {
-    // Απλό "parse" χωρίς βιβλιοθήκη JSON: βρίσκουμε το κλειδί και
-    // διαβάζουμε τον αριθμό που ακολουθεί.
-    int i = msg.indexOf("\"raw\":");
-    int j = msg.indexOf("\"pct\":");
-    if (i >= 0) waterRaw = msg.substring(i + 6).toInt();
-    if (j >= 0) waterPct = msg.substring(j + 6).toInt();
+    waterRaw = jsonInt(msg, "\"raw\":", waterRaw);
+    waterPct = jsonInt(msg, "\"pct\":", waterPct);
 
     char p[128];
     snprintf(p, sizeof(p),
       "{\"source\":\"LoRa\",\"sensor\":\"water\",\"raw\":%d,\"pct\":%d,\"rssi\":%d,\"snr\":%.1f}",
       waterRaw, waterPct, lastRssi, lastSnr);
-    pub("home/lora/water", p);
+    pub("lora/water", p);
   }
-  // ---- Πακέτο κουμπιού: {"type":"btn"} ----
+  // ---- Πακέτο κουμπιού: {"type":"btn","id":"A1B2","n":123} ----
+  //   n = αύξων αριθμός πατήματος
+  // Κάθε πάτημα ΑΛΛΑΖΕΙ την τρέχουσα κατάσταση του LED (toggle). Έτσι το
+  // κουμπί δουλεύει σωστά και όταν το LED το άναψες από το Home Assistant.
+  // Στο LoRa δεν υπάρχει επιβεβαίωση παραλαβής, γι' αυτό το Node A στέλνει
+  // κάθε πάτημα ΔΥΟ φορές. Αν έρθουν και τα δύο, το δεύτερο έχει το ίδιο n
+  // και το αγνοούμε (αλλιώς το LED θα άλλαζε δύο φορές = καθόλου).
   else if (msg.indexOf("\"btn\"") >= 0) {
-    loraLedState = !loraLedState;            // αλλάζουμε κατάσταση
+    static long lastN = -1;
+    long n = jsonInt(msg, "\"n\":", -2);
+    if (n >= 0 && n == lastN) return;                     // το αντίγραφο
+    lastN = n;
+    pubEvent("lora/button");                              // "πατήθηκε το κουμπί LoRa"
+    loraLedState = !loraLedState;
     digitalWrite(LED_LORA, loraLedState);
 
     char p[96];
     snprintf(p, sizeof(p),
       "{\"source\":\"LoRa\",\"sensor\":\"button\",\"led\":\"%s\",\"rssi\":%d}",
       loraLedState ? "ON" : "OFF", lastRssi);
-    pub("home/lora/led", p);
+    pub("lora/led", p);
   }
   // ---- Άγνωστο πακέτο ----
   else {
@@ -337,10 +930,22 @@ void setup() {
   }
   delay(500);
 
+  // ---- Ταυτότητα της συσκευής: τα 4 τελευταία ψηφία της MAC ----
+  // Κάθε ESP32 έχει μοναδική διεύθυνση MAC από το εργοστάσιο. Τη
+  // χρησιμοποιούμε για όνομα, ώστε δύο gateway να μην έχουν το ίδιο.
+  uint64_t mac = ESP.getEfuseMac();
+  char idbuf[5];
+  snprintf(idbuf, sizeof(idbuf), "%02X%02X", (uint8_t)(mac >> 32), (uint8_t)(mac >> 40));
+  devId  = idbuf;
+  apName = "LoRaZigbee-" + devId;
+  loadConfig();
+  Serial.printf("\nLoRa Zigbee Gateway %s · έκδοση " FW_VERSION "\n", devId.c_str());
+
   // ---- Έξοδοι ----
   pinMode(LED_LORA,  OUTPUT);
   pinMode(LED_ZB,    OUTPUT);
   pinMode(FLAME_OUT, OUTPUT);
+  pinMode(BOOT_BTN,  INPUT_PULLUP);
 
 #if !RGB_IS_WS2812
   // PWM για κλασικό RGB: 5 kHz, 8-bit (0-255)
@@ -351,39 +956,52 @@ void setup() {
   writeRgb(0, 0, 0);
 
   // ---- Τεστ λυχνιών στην εκκίνηση ----
-  // Ανάβει κάθε έξοδο για 0.6 s με τη σειρά, ώστε να ελέγχεις με το
+  // Ανάβει κάθε έξοδο για 0.4 s με τη σειρά, ώστε να ελέγχεις με το
   // μάτι την καλωδίωση: LED LoRa (GPIO 2) -> LED Zigbee (3) -> alarm (4)
   // -> RGB κόκκινο (5) -> πράσινο (6) -> μπλε (7). Αν κάποιο δεν ανάψει,
   // το καλώδιό του δεν είναι στο σωστό pin (ή είναι ανάποδα + / -).
   Serial.println("Τεστ λυχνιών: LoRa(2) Zigbee(3) alarm(4) R(5) G(6) B(7)");
-  digitalWrite(LED_LORA, HIGH);  delay(600); digitalWrite(LED_LORA, LOW);
-  digitalWrite(LED_ZB, HIGH);    delay(600); digitalWrite(LED_ZB, LOW);
-  digitalWrite(FLAME_OUT, HIGH); delay(600); digitalWrite(FLAME_OUT, LOW);
-  writeRgb(255, 0, 0); delay(600);
-  writeRgb(0, 255, 0); delay(600);
-  writeRgb(0, 0, 255); delay(600);
+  digitalWrite(LED_LORA, HIGH);  delay(400); digitalWrite(LED_LORA, LOW);
+  digitalWrite(LED_ZB, HIGH);    delay(400); digitalWrite(LED_ZB, LOW);
+  digitalWrite(FLAME_OUT, HIGH); delay(400); digitalWrite(FLAME_OUT, LOW);
+  writeRgb(255, 0, 0); delay(400);
+  writeRgb(0, 255, 0); delay(400);
+  writeRgb(0, 0, 255); delay(400);
   writeRgb(0, 0, 0);
 
   // ---- LoRa (ίδιες ρυθμίσεις με το Node A) ----
-  SPI.begin(LORA_SCK, LORA_MISO, LORA_MOSI, LORA_NSS);
-  LoRa.setPins(LORA_NSS, LORA_RST, LORA_DIO0);
   // Αν λείπει το SX1278 ΔΕΝ κολλάμε: συνεχίζουμε με WiFi/MQTT/Zigbee.
-  loraOk = LoRa.begin(LORA_FREQ);
-  if (!loraOk) {
-    Serial.println("LoRa init FAILED - έλεγξε την καλωδίωση (συνεχίζουμε χωρίς LoRa)");
-  } else {
-    LoRa.setSyncWord(0x34);
-    LoRa.setSpreadingFactor(9);
-    LoRa.setSignalBandwidth(125E3);
-    LoRa.enableCrc();
-    Serial.println("LoRa OK");
+  loraOk = beginLoRa();
+  if (!loraOk) Serial.println("LoRa init FAILED - έλεγξε την καλωδίωση (συνεχίζουμε χωρίς LoRa)");
+  else         Serial.println("LoRa OK");
+
+  // ---- Δεν υπάρχουν ρυθμίσεις; -> λειτουργία ρύθμισης ----
+  if (!configured()) {
+    startPortal();
+    return;
   }
 
   // ---- WiFi ΠΡΙΝ το Zigbee ----
   // Ξεκινάμε πρώτα WiFi ώστε να έχει "κλειδώσει" κανάλι, και μετά
   // το Zigbee μοιράζεται το ράδιο μαζί του.
-  connectWiFi();
-  mqtt.setServer(MQTT_HOST, MQTT_PORT);
+  bool wifiOk = connectWiFi();
+  if (wifiOk && !cfg.verified) {
+    cfg.verified = true;                 // οι ρυθμίσεις δουλεύουν: κράτα τες
+    saveConfig();
+  }
+  if (!wifiOk && !cfg.verified) {
+    // Νέες ρυθμίσεις που δεν συνδέθηκαν ΟΥΤΕ ΜΙΑ φορά: μάλλον λάθος
+    // κωδικός. Γυρνάμε στη φόρμα για να τον διορθώσει ο χρήστης.
+    // (Αν έχουν δουλέψει έστω μία φορά, ΔΕΝ ανοίγουμε φόρμα: απλώς
+    // έπεσε ο router και ξαναδοκιμάζουμε μόνοι μας.)
+    portalMsg = "Δεν μπόρεσα να συνδεθώ στο WiFi «" + esc(cfg.ssid) + "». Έλεγξε το όνομα και τον κωδικό.";
+    startPortal();
+    return;
+  }
+  mqtt.setServer(cfg.mhost.c_str(), cfg.mport);
+  mqtt.setCallback(onMqttMessage);       // ποια συνάρτηση καλείται όταν έρθει εντολή
+  mqtt.setBufferSize(1024);              // τα μηνύματα discovery είναι μεγάλα (~600 bytes)
+  startWeb();                            // σελίδα κατάστασης στο http://<IP>/
 
 #if USE_ZIGBEE
   // ---- Zigbee (End Device) ----
@@ -398,27 +1016,26 @@ void setup() {
   Zigbee.addEndpoint(&zbLed);
   Zigbee.addEndpoint(&zbFlame);
 
-  // Αν το Node B είχε ήδη μπει σε δίκτυο και ο Node A είναι κλειστός,
-  // το begin() αποτυγχάνει. ΔΕΝ κάνουμε restart (θα γινόταν ατέρμονο
-  // loop): συνεχίζουμε με WiFi/MQTT/LoRa. Όταν ανάψει ο Node A, πάτα
-  // RESET στο Node B για να ξαναμπεί στο Zigbee.
   // ΣΥΝΥΠΑΡΞΗ WiFi + Zigbee: το ESP32-C6 έχει ΕΝΑ ράδιο 2.4 GHz.
   // Με αυτή την κλήση ο "διαιτητής" (coexistence) μοιράζει τον χρόνο
   // του ράδιου ανάμεσα στα δύο. Το WiFi πρέπει να έχει ήδη ξεκινήσει.
   // Η Espressif το υποστηρίζει για WiFi station + Zigbee End Device.
   esp_coex_wifi_i154_enable();
 
+  // Αν το Node B είχε ήδη μπει σε δίκτυο και ο Node A είναι κλειστός,
+  // το begin() αποτυγχάνει. ΔΕΝ κάνουμε restart (θα γινόταν ατέρμονο
+  // loop): συνεχίζουμε με WiFi/MQTT/LoRa. Όταν ανάψει ο Node A, πάτα
+  // RESET στο Node B για να ξαναμπεί στο Zigbee.
   zbOk = Zigbee.begin();          // χωρίς όρισμα = End Device
   if (!zbOk) {
     Serial.println("Zigbee δεν ξεκίνησε (είναι αναμμένο το Node A;) - συνεχίζουμε χωρίς Zigbee");
     return;
   }
 
-  // Περιμένουμε να μπει στο δίκτυο του Node A.
+  // Περιμένουμε το πολύ 10 s να μπει στο δίκτυο του Node A.
   // (Ο Node A πρέπει να έχει ανοίξει μέσα στα τελευταία 3 λεπτά.)
-  // Περιμένουμε το πολύ 10 s. Αν δεν βρεθεί ο Node A, ΣΥΝΕΧΙΖΟΥΜΕ:
-  // το Zigbee συνεχίζει να ψάχνει μόνο του στο παρασκήνιο, ενώ το
-  // loop() ήδη ακούει LoRa. Έτσι το LoRa δουλεύει και χωρίς Zigbee.
+  // Αν δεν βρεθεί, ΣΥΝΕΧΙΖΟΥΜΕ: το Zigbee ψάχνει μόνο του στο
+  // παρασκήνιο, ενώ το loop() ήδη ακούει LoRa.
   Serial.print("Σύνδεση στο Zigbee δίκτυο");
   uint32_t zbStart = millis();
   while (!Zigbee.connected() && millis() - zbStart < 10000) {
@@ -436,10 +1053,29 @@ void setup() {
 //  LOOP
 // =====================================================================
 void loop() {
+  // ----------------------------------------------------------------
+  //  0. Πάντα: web server, εντολές από USB, κουμπί BOOT, restart
+  // ----------------------------------------------------------------
+  web.handleClient();
+  handleSerial();
+  checkBootButton();
+  if (restartAt && millis() > restartAt) ESP.restart();
+
+  // ----------------------------------------------------------------
+  //  Λειτουργία ρύθμισης: μόνο η φόρμα, τίποτα άλλο
+  // ----------------------------------------------------------------
+  if (portalMode) {
+    dns.processNextRequest();
+    // Μπλε που αναβοσβήνει αργά = "περιμένω ρυθμίσεις"
+    if (digitalRead(BOOT_BTN) == HIGH) writeRgb(0, 0, (millis() / 600) % 2 ? 60 : 0);
+    delay(5);
+    return;
+  }
+
   // Μήνυμα μία φορά όταν το Zigbee συνδεθεί αργότερα (μετά το setup)
 #if USE_ZIGBEE
   static bool zbWasConnected = false;
-  if (Zigbee.connected() && !zbWasConnected) {
+  if (zbOk && Zigbee.connected() && !zbWasConnected) {
     zbWasConnected = true;
     Serial.println("[Zigbee] συνδέθηκε στο δίκτυο του Node A");
     // Κανόνας του Zigbee: μια ΣΒΗΣΤΗ λάμπα αγνοεί τις εντολές χρώματος.
@@ -465,6 +1101,21 @@ void loop() {
   // ----------------------------------------------------------------
   //  2. LoRa: ήρθε πακέτο;
   // ----------------------------------------------------------------
+  //  "Φύλακας" δέκτη: το Node A στέλνει νερό κάθε 5 s. Αν περάσουν 20 s
+  //  χωρίς ΚΑΝΕΝΑ πακέτο, ή το Node A είναι κλειστό, ή ο δέκτης SX1278
+  //  "κούφανε" (το είδαμε στις δοκιμές: έμενε κουφός μέχρι RESET). Και
+  //  στις δύο περιπτώσεις δεν χάνουμε τίποτα αν τον ξαναξεκινήσουμε:
+  //  παίρνει 10 ms. Έτσι η πλακέτα διορθώνεται μόνη της.
+  if (millis() - lastLoRaRxAt > 20000) {
+    static bool told = false;
+    if (lastLoRaRxAt != 0 && !told) {
+      told = true;
+      Serial.println("[LoRa] καμία λήψη για 20 s - ξαναξεκινάω τον δέκτη (θα το κάνω σιωπηλά από εδώ και πέρα)");
+    }
+    lastLoRaRxAt = millis();
+    LoRa.end();
+    loraOk = beginLoRa();
+  }
   int size = loraOk ? LoRa.parsePacket() : 0;   // 0 = τίποτα, >0 = μέγεθος πακέτου
   if (size > 0) {
     String msg;
@@ -480,6 +1131,7 @@ void loop() {
       Serial.printf("[LoRa] ΚΑΤΕΣΤΡΑΜΜΕΝΟ πακέτο (μήκος %d, RSSI %d) - έλεγξε τα καλώδια του SX1278\n",
                     msg.length(), lastRssi);
     } else {
+      lastLoRaRxAt = millis();
       Serial.printf("[LoRa RX %d dBm, SNR %.1f] %s\n", lastRssi, lastSnr, msg.c_str());
       handleLoRaPacket(msg);
     }
@@ -488,13 +1140,40 @@ void loop() {
   // ----------------------------------------------------------------
   //  3. Zigbee: έγινε κάποια αλλαγή από τα callbacks; -> MQTT
   // ----------------------------------------------------------------
+  // Επαναφορά της κατάστασης πριν την επανεκκίνηση (δες "ΜΝΗΜΗ" πιο πάνω).
+  // Όσο μαζεύουμε τις παλιές τιμές ΔΕΝ δημοσιεύουμε τις "σβηστές" τιμές της
+  // εκκίνησης, για να μη σβήσουμε αυτό που θέλουμε να διαβάσουμε.
+  if (restoreUntil) {
+    if (millis() < restoreUntil) return;
+    restoreUntil = 0;
+    mqtt.unsubscribe((cfg.base + "/lora/led").c_str());
+    mqtt.unsubscribe((cfg.base + "/zigbee/led").c_str());
+    mqtt.unsubscribe((cfg.base + "/rgb/state").c_str());
+    zbBtnPressed = false;                 // ό,τι "πάτημα" είδαμε ως τώρα ήταν η εκκίνηση
+    if (restLora >= 0) {
+      String on = restLora ? "ON" : "OFF";
+      onMqttMessage((char*)(cfg.base + "/cmd/lora_led").c_str(), (uint8_t*)on.c_str(), on.length());
+    }
+    if (restZb >= 0) {
+      String on = restZb ? "ON" : "OFF";
+      onMqttMessage((char*)(cfg.base + "/cmd/zb_led").c_str(), (uint8_t*)on.c_str(), on.length());
+    }
+    if (restRgb.length())
+      onMqttMessage((char*)(cfg.base + "/cmd/rgb").c_str(), (uint8_t*)restRgb.c_str(), restRgb.length());
+    Serial.println("[μνήμη] επαναφορά της κατάστασης πριν την επανεκκίνηση");
+  }
+
+  if (zbBtnPressed) {
+    zbBtnPressed = false;
+    pubEvent("zigbee/button");             // "πατήθηκε το κουμπί Zigbee"
+  }
   if (zbLedDirty) {
     zbLedDirty = false;
     char p[80];
     snprintf(p, sizeof(p),
       "{\"source\":\"Zigbee\",\"sensor\":\"button\",\"led\":\"%s\"}",
       zbLedState ? "ON" : "OFF");
-    pub("home/zigbee/led", p);
+    pub("zigbee/led", p);
   }
 
   if (flameDirty) {
@@ -503,7 +1182,7 @@ void loop() {
     snprintf(p, sizeof(p),
       "{\"source\":\"Zigbee\",\"sensor\":\"flame\",\"state\":\"%s\"}",
       flameState ? "FIRE" : "OK");
-    pub("home/zigbee/flame", p);
+    pub("zigbee/flame", p);
   }
 
   // Το Zigbee στέλνει το χρώμα σε ΔΥΟ κομμάτια (συντεταγμένες X και Y),
@@ -515,7 +1194,16 @@ void loop() {
     snprintf(p, sizeof(p),
       "{\"source\":\"Zigbee\",\"sensor\":\"potentiometer\",\"r\":%u,\"g\":%u,\"b\":%u}",
       rgbR, rgbG, rgbB);
-    pub("home/zigbee/rgb", p);
+    pub("zigbee/rgb", p);
+
+    // Και η κατάσταση της "λάμπας RGB" για το Home Assistant. Αν το χρώμα
+    // ήρθε από το ποτενσιόμετρο (Zigbee), η λάμπα θεωρείται αναμμένη.
+    if (rgbR || rgbG || rgbB) { rgbOn = true; rgbWantR = rgbR; rgbWantG = rgbG; rgbWantB = rgbB; }
+    else rgbOn = false;
+    snprintf(p, sizeof(p),
+      "{\"state\":\"%s\",\"color_mode\":\"rgb\",\"color\":{\"r\":%u,\"g\":%u,\"b\":%u}}",
+      rgbOn ? "ON" : "OFF", rgbWantR, rgbWantG, rgbWantB);
+    pub("rgb/state", p);
   }
 
   // ----------------------------------------------------------------
@@ -530,6 +1218,6 @@ void loop() {
       "\"zigbee\":{\"flame\":\"%s\",\"led\":\"%s\",\"rgb\":[%u,%u,%u]}}",
       waterPct, loraLedState ? "ON" : "OFF", lastRssi, lastSnr,
       flameState ? "FIRE" : "OK", zbLedState ? "ON" : "OFF", rgbR, rgbG, rgbB);
-    pub("home/status", p);
+    pub("status", p);
   }
 }

@@ -1,0 +1,28 @@
+{
+ "name": "LoRa Zigbee · Node B (gateway)",
+ "version": "2.2.3",
+ "new_install_prompt_erase": true,
+ "builds": [
+  {
+   "chipFamily": "ESP32-C6",
+   "parts": [
+    {
+     "path": "node_b_bootloader.bin",
+     "offset": 0
+    },
+    {
+     "path": "node_b_partitions.bin",
+     "offset": 32768
+    },
+    {
+     "path": "node_b_boot_app0.bin",
+     "offset": 57344
+    },
+    {
+     "path": "node_b_app.bin",
+     "offset": 65536
+    }
+   ]
+  }
+ ]
+}
