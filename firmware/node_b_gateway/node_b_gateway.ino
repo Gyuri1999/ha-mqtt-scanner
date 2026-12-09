@@ -103,10 +103,13 @@
 #if USE_ZIGBEE
 #include "Zigbee.h"
 #include "esp_coexist.h"   // συνύπαρξη WiFi + Zigbee στο ίδιο ράδιο
+#include "esp_coex_i154.h"     // προτεραιότητες του Zigbee (802.15.4) απέναντι στο WiFi
+#include "esp_ieee802154.h"
 #endif
 #include "portal.h"         // το HTML των σελίδων
 
-#define FW_VERSION "2.3.1"
+#define FW_VERSION "2.4.0"
+#define ZB_PRIORITY_BOOST 0     // 1 = δώσε στο Zigbee μεγαλύτερη προτεραιότητα στο ράδιο (πειραματικό)
 
 // ---------------------------------------------------------------------
 //  ΡΥΘΜΙΣΕΙΣ — ΔΕΝ γράφονται πια εδώ!
@@ -213,6 +216,11 @@ volatile uint32_t rgbChangedAt = 0;  // πότε ήρθε η τελευταία 
 // το zbFromHA είναι true και ΔΕΝ το μετράμε για πάτημα.
 volatile bool zbBtnPressed = false;
 volatile bool zbFromHA     = false;
+
+// "Υγεία" του κόμβου, για να φαίνεται στο Home Assistant αν κάτι πάει στραβά:
+//   loopMaxMs = ο πιο αργός γύρος του loop() στο τελευταίο μισό λεπτό. Κανονικά
+//               λίγα ms. Αν ανέβει σε εκατοντάδες, κάτι μπλοκάρει τον κόμβο.
+uint32_t loopMaxMs = 0;
 
 // Ποια κομμάτια ξεκίνησαν σωστά (αν λείπει κάτι, τα υπόλοιπα δουλεύουν)
 bool loraOk = false;
@@ -353,19 +361,30 @@ bool connectWiFi() {
 // retain = true: ο broker κρατάει το τελευταίο μήνυμα κάθε topic, ώστε
 // όταν κάνεις restart το Home Assistant να δείχνει αμέσως την τελευταία
 // τιμή αντί για "Unknown".
+//
+// ΔΙΑΧΕΙΡΙΣΗ ΜΝΗΜΗΣ: αυτή η συνάρτηση τρέχει πολλές φορές το δευτερόλεπτο.
+// Αν έφτιαχνε το topic με String ("home" + "/" + sub), κάθε κλήση θα ζητούσε
+// και θα επέστρεφε μνήμη από τον σωρό (heap). Σε συσκευή που μένει αναμμένη
+// μήνες, αυτό "κατακερματίζει" τη μνήμη σε μικρά κομμάτια που κάποια στιγμή
+// δεν φτάνουν. Γι' αυτό γράφουμε σε ΕΝΑΝ σταθερό πίνακα που υπάρχει πάντα.
+char topicBuf[64];
+const char* fullTopic(const char* sub) {
+  snprintf(topicBuf, sizeof(topicBuf), "%s/%s", cfg.base.c_str(), sub);
+  return topicBuf;
+}
 void pub(const char* sub, const char* payload) {
-  String topic = cfg.base + "/" + sub;
-  if (mqtt.connected()) mqtt.publish(topic.c_str(), payload, true);
-  Serial.printf("[MQTT] %s  %s\n", topic.c_str(), payload);
+  const char* topic = fullTopic(sub);
+  if (mqtt.connected()) mqtt.publish(topic, payload, true);
+  Serial.printf("[MQTT] %s  %s\n", topic, payload);
 }
 
 // Στέλνει ένα "γεγονός" (πατήθηκε κουμπί). ΧΩΡΙΣ retain: αν ο broker το
 // κρατούσε, το Home Assistant θα νόμιζε ότι το κουμπί ξαναπατήθηκε κάθε
 // φορά που κάνει restart.
 void pubEvent(const char* sub) {
-  String topic = cfg.base + "/" + sub;
-  if (mqtt.connected()) mqtt.publish(topic.c_str(), "{\"event_type\":\"press\"}", false);
-  Serial.printf("[MQTT] %s  press\n", topic.c_str());
+  const char* topic = fullTopic(sub);
+  if (mqtt.connected()) mqtt.publish(topic, "{\"event_type\":\"press\"}", false);
+  Serial.printf("[MQTT] %s  press\n", topic);
 }
 
 // ---------------------------------------------------------------------
@@ -451,9 +470,16 @@ void publishDiscovery(bool remove) {
     "\"value_template\":\"{{ value_json.state }}\",\"payload_on\":\"DETECTED\",\"payload_off\":\"CLEAR\",\"device_class\":\"motion\",", remove);
   discover("sensor", "rgb", "Χρώμα RGB", "zigbee/rgb",
     "\"value_template\":\"{{ '#%02x%02x%02x' | format(value_json.r, value_json.g, value_json.b) }}\",\"icon\":\"mdi:palette\",", remove);
+  // Διαγνωστικά "υγείας" από το <base>/status (κάθε 30 s)
+  discover("sensor", "heap", "Ελεύθερη μνήμη", "status",
+    "\"value_template\":\"{{ value_json.sys.heap }}\",\"unit_of_measurement\":\"B\",\"device_class\":\"data_size\",\"entity_category\":\"diagnostic\"," + M, remove);
+  discover("sensor", "heap_min", "Ελάχιστη ελεύθερη μνήμη", "status",
+    "\"value_template\":\"{{ value_json.sys.heap_min }}\",\"unit_of_measurement\":\"B\",\"device_class\":\"data_size\",\"entity_category\":\"diagnostic\"," + M, remove);
+  discover("sensor", "loop_max", "Πιο αργός γύρος", "status",
+    "\"value_template\":\"{{ value_json.sys.loop_max_ms }}\",\"unit_of_measurement\":\"ms\",\"icon\":\"mdi:timer-alert-outline\",\"entity_category\":\"diagnostic\"," + M, remove);
   discover("binary_sensor", "online", "Σύνδεση", "nodeB/online",
     "\"payload_on\":\"online\",\"payload_off\":\"offline\",\"device_class\":\"connectivity\",\"entity_category\":\"diagnostic\",", remove);
-  if (!remove) Serial.println("[discovery] το Home Assistant ενημερώθηκε (15 οντότητες)");
+  if (!remove) Serial.println("[discovery] το Home Assistant ενημερώθηκε (18 οντότητες)");
 }
 
 // ---------------------------------------------------------------------
@@ -480,11 +506,20 @@ int8_t   restLora = -1, restZb = -1;    // -1 = δεν ήρθε τίποτα, 0 
 String   restRgb;                       // το τελευταίο μήνυμα του <base>/rgb/state
 
 void onMqttMessage(char* topic, uint8_t* payload, unsigned int len) {
-  String t(topic), msg;
+  // (η PubSubClient ξαναχρησιμοποιεί τον δικό της buffer μόλις κάνουμε publish,
+  //  γι' αυτό αντιγράφουμε topic και μήνυμα. Τα Strings είναι static + reserve:
+  //  ζητάνε μνήμη ΜΙΑ φορά και μετά τη χρησιμοποιούν ξανά και ξανά.)
+  static String t, msg, cmd;
+  static bool reserved = false;
+  if (!reserved) { reserved = true; msg.reserve(220); t.reserve(64); cmd.reserve(24); }
+  t = topic;
+  msg = "";
   for (unsigned int i = 0; i < len && i < 200; i++) msg += (char)payload[i];
 
   // Δεν είναι εντολή αλλά παλιά κατάσταση από τον broker: κράτα τη για μετά.
-  if (!t.startsWith(cfg.base + "/cmd/")) {
+  size_t bl = cfg.base.length();              // είναι "<base>/cmd/..." ; (σύγκριση χωρίς να φτιάξουμε νέο String)
+  bool isCmd = t.length() > bl + 5 && strncmp(t.c_str(), cfg.base.c_str(), bl) == 0 && strncmp(t.c_str() + bl, "/cmd/", 5) == 0;
+  if (!isCmd) {
     if (restoreUntil) {
       if (t.endsWith("/lora/led"))        restLora = msg.indexOf("\"ON\"") >= 0;
       else if (t.endsWith("/zigbee/led")) restZb   = msg.indexOf("\"ON\"") >= 0;
@@ -492,7 +527,7 @@ void onMqttMessage(char* topic, uint8_t* payload, unsigned int len) {
     }
     return;
   }
-  String cmd = t.substring(cfg.base.length() + 5);      // ό,τι ακολουθεί το "<base>/cmd/"
+  cmd = t.c_str() + bl + 5;                             // ό,τι ακολουθεί το "<base>/cmd/"
   Serial.printf("[HA -> %s] %s\n", cmd.c_str(), msg.c_str());
 
   // "Πάτημα" κουμπιού από το Home Assistant = άλλαξε την κατάσταση του LED,
@@ -539,14 +574,20 @@ void onMqttMessage(char* topic, uint8_t* payload, unsigned int len) {
   }
 }
 
-// Σύνδεση στο MQTT χωρίς να μπλοκάρει: δοκιμάζει το πολύ κάθε 3 s.
+// Σύνδεση στο MQTT.
+// ΠΡΟΣΟΧΗ: η mqtt.connect() ΜΠΛΟΚΑΡΕΙ όσο περιμένει τον server. Όταν ο server
+// ήταν εκτός λειτουργίας, κάθε προσπάθεια κρατούσε 3 s και γινόταν κάθε 3 s,
+// δηλαδή ο κόμβος ήταν συνέχεια "παγωμένος": έπιανε 2 από 9 πακέτα LoRa και
+// τα κουμπιά κολλούσαν. Τώρα: (α) περιμένουμε το πολύ 0,7 s (στο setup),
+// (β) αν αποτύχει, η επόμενη προσπάθεια αργεί όλο και πιο πολύ: 3, 6, 12, 24,
+// 30 s. Έτσι με πεσμένο server ο κόμβος χάνει το πολύ 0,7 s κάθε 30 s.
 // Ορίζουμε και "Last Will": αν το Node B χαθεί ξαφνικά, ο broker
 // γράφει μόνος του "offline" στο <base>/nodeB/online.
 int mqttLastRc = 0;                       // για τη σελίδα κατάστασης
 void ensureMQTT() {
-  static uint32_t lastTry = 0;
+  static uint32_t lastTry = 0, retryMs = 3000;
   if (mqtt.connected() || WiFi.status() != WL_CONNECTED) return;
-  if (millis() - lastTry < 3000) return;
+  if (lastTry && millis() - lastTry < retryMs) return;
   lastTry = millis();
 
   String id   = "lz-gw-" + devId;         // μοναδικό όνομα client στον broker
@@ -555,6 +596,7 @@ void ensureMQTT() {
   if (mqtt.connect(id.c_str(), cfg.muser.c_str(), cfg.mpass.c_str(), will.c_str(), 0, true, "offline")) {
     Serial.println("MQTT connected");
     mqttLastRc = 0;
+    retryMs = 3000;                      // την επόμενη φορά ξεκίνα πάλι από γρήγορες προσπάθειες
     mqtt.publish(will.c_str(), "online", true);   // retained
     mqtt.subscribe((cfg.base + "/cmd/#").c_str());   // άκου τις εντολές του Home Assistant
     static bool restoredOnce = false;
@@ -569,7 +611,8 @@ void ensureMQTT() {
   } else {
     mqttLastRc = mqtt.state();
     // 4 = λάθος χρήστης/κωδικός, 5 = δεν επιτρέπεται, -2 = δεν απαντά ο server
-    Serial.printf("MQTT failed rc=%d\n", mqttLastRc);
+    retryMs = min<uint32_t>(retryMs * 2, 30000);
+    Serial.printf("MQTT failed rc=%d, ξαναδοκιμάζω σε %u s\n", mqttLastRc, (unsigned)(retryMs / 1000));
   }
 }
 
@@ -938,6 +981,12 @@ void handleLoRaPacket(const String& msg) {
 // =====================================================================
 void setup() {
   Serial.begin(115200);
+  // ΣΗΜΑΝΤΙΚΟ: όταν η πλακέτα είναι σε υπολογιστή αλλά ΚΑΝΕΝΑ πρόγραμμα δεν
+  // διαβάζει τη θύρα USB, κάθε Serial.print "πάγωνε" περιμένοντας κάποιον
+  // να το διαβάσει. Στις μετρήσεις, 35 από 40 εντολές του Home Assistant
+  // δεν εκτελούνταν μέσα σε 3 s! Με 0 ms αναμονή, αν δεν ακούει κανείς το
+  // μήνυμα απλώς πετιέται και ο κόμβος συνεχίζει κανονικά.
+  Serial.setTxTimeoutMs(0);
 
   // ------------------------------------------------------------------
   //  ΚΑΘΑΡΙΣΜΑ ΡΑΔΙΟΥ ΣΤΗΝ ΕΚΚΙΝΗΣΗ  (πολύ σημαντικό!)
@@ -1027,6 +1076,8 @@ void setup() {
   }
   mqtt.setServer(cfg.mhost.c_str(), cfg.mport);
   mqtt.setCallback(onMqttMessage);       // ποια συνάρτηση καλείται όταν έρθει εντολή
+  net.setConnectionTimeout(700);         // πόσο περιμένουμε τον server να "σηκώσει" (αντί για 3 s)
+  mqtt.setSocketTimeout(2);              // πόσο περιμένουμε απάντηση αν ο server σωπάσει (αντί για 15 s)
   mqtt.setBufferSize(1024);              // τα μηνύματα discovery είναι μεγάλα (~600 bytes)
   startWeb();                            // σελίδα κατάστασης στο http://<IP>/
 
@@ -1054,6 +1105,23 @@ void setup() {
   // loop): συνεχίζουμε με WiFi/MQTT/LoRa. Όταν ανάψει ο Node A, πάτα
   // RESET στο Node B για να ξαναμπεί στο Zigbee.
   zbOk = Zigbee.begin();          // χωρίς όρισμα = End Device
+
+  // ΠΟΙΟΣ ΠΑΙΡΝΕΙ ΤΟ ΡΑΔΙΟ: WiFi και Zigbee το μοιράζονται, και ένας "διαιτητής"
+  // αποφασίζει με βάση προτεραιότητες. Με τις προεπιλογές το Zigbee είναι χαμηλά,
+  // και κάποιες εντολές του Node A έφταναν με καθυστέρηση 1-3 s (περίμεναν το
+  // WiFi να ελευθερώσει το ράδιο). Ανεβάζουμε το Zigbee ένα σκαλί: οι εντολές
+  // του είναι λίγες και μικρές, ενώ το MQTT αντέχει λίγα ms αναμονής.
+  // ΠΕΙΡΑΜΑΤΙΚΟ, κλειστό: δεν προλάβαμε να μετρήσουμε αν βοηθάει ή αν χαλάει το
+  // WiFi (ο MQTT server ήταν εκτός λειτουργίας εκείνη την ώρα). Για δοκιμή βάλε
+  // ZB_PRIORITY_BOOST 1 και μέτρα και τα δύο: εντολές Zigbee ΚΑΙ εντολές MQTT.
+#if ZB_PRIORITY_BOOST
+  if (zbOk) {
+    esp_ieee802154_coex_config_t coex = esp_ieee802154_get_coex_config();
+    coex.txrx    = IEEE802154_MIDDLE;      // κανονική λήψη / αποστολή (προεπιλογή: LOW)
+    coex.txrx_at = IEEE802154_HIGH;        // προγραμματισμένη αποστολή, π.χ. επιβεβαιώσεις
+    esp_ieee802154_set_coex_config(coex);
+  }
+#endif
   if (!zbOk) {
     Serial.println("Zigbee δεν ξεκίνησε (είναι αναμμένο το Node A;) - συνεχίζουμε χωρίς Zigbee");
     return;
@@ -1080,6 +1148,12 @@ void setup() {
 //  LOOP
 // =====================================================================
 void loop() {
+  // Πόσο κράτησε ο προηγούμενος γύρος; (για το διαγνωστικό "κολλήματος")
+  static uint32_t loopStart = 0;
+  uint32_t nowMs = millis();
+  if (loopStart && nowMs - loopStart > loopMaxMs) loopMaxMs = nowMs - loopStart;
+  loopStart = nowMs;
+
   // ----------------------------------------------------------------
   //  0. Πάντα: web server, εντολές από USB, κουμπί BOOT, restart
   // ----------------------------------------------------------------
@@ -1145,8 +1219,11 @@ void loop() {
   }
   int size = loraOk ? LoRa.parsePacket() : 0;   // 0 = τίποτα, >0 = μέγεθος πακέτου
   if (size > 0) {
-    String msg;
-    while (LoRa.available()) msg += (char)LoRa.read();
+    static String msg;                       // ο ίδιος χώρος για κάθε πακέτο (όχι νέα μνήμη κάθε φορά)
+    static bool reserved = false;
+    if (!reserved) { reserved = true; msg.reserve(160); }
+    msg = "";
+    while (LoRa.available()) { char ch = (char)LoRa.read(); if (msg.length() < 150) msg += ch; }
     lastRssi = LoRa.packetRssi();
     lastSnr  = LoRa.packetSnr();
     // Έλεγχος: τα δικά μας μηνύματα είναι JSON ({...}) και το RSSI είναι
@@ -1243,12 +1320,18 @@ void loop() {
   static uint32_t lastStatus = 0;
   if (millis() - lastStatus > 30000) {
     lastStatus = millis();
-    char p[256];
+    // ESP.getFreeHeap()    = ελεύθερη μνήμη τώρα
+    // ESP.getMinFreeHeap() = η χαμηλότερη που έφτασε ποτέ από την εκκίνηση.
+    // Αν η δεύτερη πέφτει συνέχεια μέρα με τη μέρα, υπάρχει διαρροή μνήμης.
+    char p[360];
     snprintf(p, sizeof(p),
       "{\"lora\":{\"water_pct\":%d,\"led\":\"%s\",\"motion\":\"%s\",\"rssi\":%d,\"snr\":%.1f},"
-      "\"zigbee\":{\"flame\":\"%s\",\"led\":\"%s\",\"rgb\":[%u,%u,%u]}}",
+      "\"zigbee\":{\"flame\":\"%s\",\"led\":\"%s\",\"rgb\":[%u,%u,%u]},"
+      "\"sys\":{\"heap\":%u,\"heap_min\":%u,\"loop_max_ms\":%u,\"uptime_s\":%u}}",
       waterPct, loraLedState ? "ON" : "OFF", motionState ? "DETECTED" : "CLEAR", lastRssi, lastSnr,
-      flameState ? "FIRE" : "OK", zbLedState ? "ON" : "OFF", rgbR, rgbG, rgbB);
+      flameState ? "FIRE" : "OK", zbLedState ? "ON" : "OFF", rgbR, rgbG, rgbB,
+      (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMinFreeHeap(), (unsigned)loopMaxMs, (unsigned)(millis() / 1000));
     pub("status", p);
+    loopMaxMs = 0;                          // νέα μέτρηση για το επόμενο μισό λεπτό
   }
 }

@@ -32,7 +32,7 @@
 | αλλάξω ρυθμίσεις | `http://<IP της πλακέτας>/setup` |
 | ξεκινήσω από την αρχή | κράτα το κουμπί **BOOT** 5 s (ή `factory` στο Serial Monitor) |
 
-Μόλις συνδεθεί στον MQTT server, το Node B δηλώνει μόνο του τη συσκευή «LoRa Zigbee Gateway XXXX» και 15 οντότητες στο Home Assistant (MQTT Discovery). Τα κουμπιά του Node A εμφανίζονται ως γεγονότα (`home/lora/button`, `home/zigbee/button`), και υπάρχουν δύο κουμπιά μέσα στο Home Assistant που τα «πατάνε» (`home/cmd/lora_btn`, `home/cmd/zb_btn`). Τα δύο LED είναι διακόπτες και το RGB λάμπα με χρώμα: το Home Assistant γράφει `ON`/`OFF` στα `home/cmd/lora_led`, `home/cmd/zb_led` και JSON στο `home/cmd/rgb`, και το Node B τα εκτελεί. Το HTML των σελίδων είναι στο `node_b_gateway/portal.h`.
+Μόλις συνδεθεί στον MQTT server, το Node B δηλώνει μόνο του τη συσκευή «LoRa Zigbee Gateway XXXX» και 18 οντότητες στο Home Assistant (MQTT Discovery). Τα κουμπιά του Node A εμφανίζονται ως γεγονότα (`home/lora/button`, `home/zigbee/button`), και υπάρχουν δύο κουμπιά μέσα στο Home Assistant που τα «πατάνε» (`home/cmd/lora_btn`, `home/cmd/zb_btn`). Τα δύο LED είναι διακόπτες και το RGB λάμπα με χρώμα: το Home Assistant γράφει `ON`/`OFF` στα `home/cmd/lora_led`, `home/cmd/zb_led` και JSON στο `home/cmd/rgb`, και το Node B τα εκτελεί. Το HTML των σελίδων είναι στο `node_b_gateway/portal.h`.
 
 Έτοιμα μεταγλωττισμένα αρχεία για φόρτωμα από τον browser υπάρχουν στο `docs/install/`. Αναλυτικός οδηγός: `docs/odigos_etoimo_proion.pdf`.
 
@@ -63,3 +63,20 @@
 Αν αλλάξεις πλακέτα στο Node B: κράτα πατημένο το κουμπί Zigbee 3 s ενώ δίνεις ρεύμα στο Node A (reset δικτύου), και ανέβασε το Node B μία φορά με Erase All Flash.
 
 Τα ευρήματα από τις δοκιμές (π.χ. γιατί το Node B κάνει ένα στιγμιαίο deep sleep στην εκκίνηση) είναι στο `docs/odigos_lora_zigbee_ha.pdf`, σελίδες 2–4.
+
+
+## Ταχύτητα και μνήμη (έκδοση 2.4.0)
+
+Τρία πράγματα που έκαναν τα κουμπιά να «κολλάνε», και πώς λύθηκαν:
+
+| Πρόβλημα | Τι μετρήθηκε | Λύση |
+|---|---|---|
+| Πλακέτα σε USB χωρίς ανοιχτό Serial Monitor: κάθε `Serial.print` πάγωνε περιμένοντας αναγνώστη | 35 από 40 εντολές του Home Assistant δεν εκτελέστηκαν μέσα σε 3 s | `Serial.setTxTimeoutMs(0)` και στους δύο κόμβους. Μετά: 40 από 40, διάμεσος 113 ms |
+| MQTT server εκτός λειτουργίας: κάθε προσπάθεια σύνδεσης πάγωνε τον κόμβο 3 s, κάθε 3 s | Το Node B έπιασε 2 από 9 πακέτα LoRa | Αναμονή το πολύ 0,7 s, και προσπάθειες όλο και πιο αραιά (3, 6, 12, 24, 30 s) |
+| Νέα μνήμη (`String`) σε κάθε μήνυμα | — | Σταθεροί χώροι που ξαναχρησιμοποιούνται (`topicBuf`, `static String` με `reserve`) |
+
+Το Node B στέλνει κάθε 30 s στο `<base>/status` ένα πεδίο `sys`, που φαίνεται και στο Home Assistant (Διαγνωστικά):
+
+- `heap`: ελεύθερη μνήμη τώρα (περίπου 244.000 bytes).
+- `heap_min`: η χαμηλότερη από την εκκίνηση. Αν πέφτει μέρα με τη μέρα, υπάρχει διαρροή.
+- `loop_max_ms`: ο πιο αργός γύρος του `loop()` στο τελευταίο μισό λεπτό (κανονικά 6–13 ms).
