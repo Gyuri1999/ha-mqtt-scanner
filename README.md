@@ -12,6 +12,8 @@ Node A (αισθητήρες, κουμπιά) ──LoRa 433 MHz──►  Node 
 ![Node A σε breadboard](hardware/breadboard/breadboard_node_a.png)
 
 ## Οδηγοί
+**Σελίδα εγκατάστασης (φόρτωμα κώδικα από τον browser, χωρίς Arduino):** https://gyuri1999.github.io/ha-mqtt-scanner/
+
 
 | Οδηγός | Τι καλύπτει |
 |---|---|
