@@ -39,6 +39,7 @@
 //  -----------
 //   home/lora/water     {"source":"LoRa","sensor":"water","raw":..,"pct":..,"rssi":..,"snr":..}
 //   home/lora/led       {"source":"LoRa","sensor":"button","led":"ON"/"OFF","rssi":..}
+//   home/lora/motion    {"source":"LoRa","sensor":"pir","state":"DETECTED"/"CLEAR","rssi":..}
 //   home/zigbee/flame   {"source":"Zigbee","sensor":"flame","state":"FIRE"/"OK"}
 //   home/zigbee/led     {"source":"Zigbee","sensor":"button","led":"ON"/"OFF"}
 //   home/zigbee/rgb     {"source":"Zigbee","sensor":"potentiometer","r":..,"g":..,"b":..}
@@ -105,7 +106,7 @@
 #endif
 #include "portal.h"         // το HTML των σελίδων
 
-#define FW_VERSION "2.2.2"
+#define FW_VERSION "2.3.1"
 
 // ---------------------------------------------------------------------
 //  ΡΥΘΜΙΣΕΙΣ — ΔΕΝ γράφονται πια εδώ!
@@ -145,7 +146,13 @@ uint32_t restartAt = 0;          // αν != 0: κάνε restart όταν φτά�
 #define LORA_NSS  18     // Chip select (επιλογή του SX1278 στο SPI)
 #define LORA_RST  19     // Reset του SX1278
 #define LORA_DIO0 20     // Interrupt: "τελείωσε η αποστολή / ήρθε πακέτο"
-#define LORA_FREQ  433E6
+// Κανάλι μέσα στη ζώνη των 433 MHz (433.05 - 434.79 MHz). ΔΕΝ είναι το συνηθισμένο
+// 433.0: στις δοκιμές υπήρχε άλλη συσκευή LoRa στο εργαστήριο στο ίδιο κανάλι, και
+// τα πακέτα της μπλέκονταν με τα δικά μας. Ίδια τιμή και στους δύο κόμβους!
+#define LORA_FREQ  434.4E6
+// "Κωδικός δικτύου" του LoRa: ο δέκτης αγνοεί πακέτα με άλλον κωδικό. Το 0x34 που
+// είχαμε είναι ο ΔΗΜΟΣΙΟΣ κωδικός του LoRaWAN (τον χρησιμοποιούν πολλοί). Ίδιος και στους δύο!
+#define LORA_SYNC  0x5A
 
 // ---------------------------------------------------------------------
 //  PINS: έξοδοι — DFRobot Gravity modules (καλώδιο 3 ποδιών)
@@ -212,6 +219,7 @@ bool loraOk = false;
 bool zbOk   = false;
 
 // -- Από LoRa --
+bool  motionState  = false;           // αισθητήρας κίνησης (PIR) του Node A
 bool  loraLedState = false;
 int   waterRaw = -1, waterPct = -1;   // -1 = δεν έχει έρθει ακόμα τιμή
 int   lastRssi = 0;                   // ισχύς σήματος LoRa (dBm, πιο κοντά στο 0 = καλύτερο)
@@ -265,7 +273,7 @@ void onLedZbChange(bool state) {
 
 // Αλλαγή κατάστασης flame sensor στο Node A (endpoint 12).
 void onFlameChange(bool state) {
-  digitalWrite(FLAME_OUT, state);
+  digitalWrite(FLAME_OUT, state || motionState);   // το ίδιο LED δείχνει και την κίνηση
   flameState = state;
   flameDirty = true;
 }
@@ -439,11 +447,13 @@ void publishDiscovery(bool remove) {
   discover("binary_sensor", "zb_led", "", "", "", true);
   discover("binary_sensor", "flame", "Φλόγα", "zigbee/flame",
     "\"value_template\":\"{{ value_json.state }}\",\"payload_on\":\"FIRE\",\"payload_off\":\"OK\",\"device_class\":\"smoke\",\"icon\":\"mdi:fire\",", remove);
+  discover("binary_sensor", "motion", "Κίνηση", "lora/motion",
+    "\"value_template\":\"{{ value_json.state }}\",\"payload_on\":\"DETECTED\",\"payload_off\":\"CLEAR\",\"device_class\":\"motion\",", remove);
   discover("sensor", "rgb", "Χρώμα RGB", "zigbee/rgb",
     "\"value_template\":\"{{ '#%02x%02x%02x' | format(value_json.r, value_json.g, value_json.b) }}\",\"icon\":\"mdi:palette\",", remove);
   discover("binary_sensor", "online", "Σύνδεση", "nodeB/online",
     "\"payload_on\":\"online\",\"payload_off\":\"offline\",\"device_class\":\"connectivity\",\"entity_category\":\"diagnostic\",", remove);
-  if (!remove) Serial.println("[discovery] το Home Assistant ενημερώθηκε (14 οντότητες)");
+  if (!remove) Serial.println("[discovery] το Home Assistant ενημερώθηκε (15 οντότητες)");
 }
 
 // ---------------------------------------------------------------------
@@ -838,7 +848,7 @@ bool beginLoRa() {
     static bool told = false;
     if (!told) { told = true; Serial.println("LoRa: τα NSS/RST είναι ανάποδα συνδεδεμένα (19/18) - προσαρμόστηκα"); }
   }
-  LoRa.setSyncWord(0x34);
+  LoRa.setSyncWord(LORA_SYNC);
   LoRa.setSpreadingFactor(7);    // ίδιο με το Node A (SF7 = γρήγορο, δες εκεί γιατί)
   LoRa.setSignalBandwidth(125E3);
   LoRa.enableCrc();
@@ -877,6 +887,23 @@ void handleLoRaPacket(const String& msg) {
       "{\"source\":\"LoRa\",\"sensor\":\"water\",\"raw\":%d,\"pct\":%d,\"rssi\":%d,\"snr\":%.1f}",
       waterRaw, waterPct, lastRssi, lastSnr);
     pub("lora/water", p);
+  }
+  // ---- Πακέτο κίνησης: {"type":"pir","id":"A1B2","m":1} ----
+  //   m = 1 κίνηση, 0 ησυχία. Το Node A το στέλνει σε κάθε αλλαγή (δύο
+  //   φορές) και κάθε 30 s. Ανάβουμε το LED "alarm" (GPIO 4) όσο υπάρχει
+  //   κίνηση, και ενημερώνουμε το MQTT μόνο όταν αλλάξει κάτι.
+  else if (msg.indexOf("\"pir\"") >= 0) {
+    static bool first = true;
+    bool m = jsonInt(msg, "\"m\":", 0) != 0;
+    if (m == motionState && !first) return;               // τίποτα καινούριο
+    first = false;
+    motionState = m;
+    digitalWrite(FLAME_OUT, motionState || flameState);
+    char p[110];
+    snprintf(p, sizeof(p),
+      "{\"source\":\"LoRa\",\"sensor\":\"pir\",\"state\":\"%s\",\"rssi\":%d}",
+      motionState ? "DETECTED" : "CLEAR", lastRssi);
+    pub("lora/motion", p);
   }
   // ---- Πακέτο κουμπιού: {"type":"btn","id":"A1B2","n":123} ----
   //   n = αύξων αριθμός πατήματος
@@ -1128,8 +1155,12 @@ void loop() {
     bool valid = msg.length() >= 2 && msg[0] == '{' &&
                  msg[msg.length() - 1] == '}' && lastRssi < 0;
     if (!valid) {
-      Serial.printf("[LoRa] ΚΑΤΕΣΤΡΑΜΜΕΝΟ πακέτο (μήκος %d, RSSI %d) - έλεγξε τα καλώδια του SX1278\n",
-                    msg.length(), lastRssi);
+      // Με RSSI κάτω από -110 dBm είναι απλώς θόρυβος ή ξένη εκπομπή στα 433 MHz
+      // που ο δέκτης "νόμισε" για πακέτο (συμβαίνει πιο συχνά με SF7): αγνοείται
+      // σιωπηλά. Με δυνατό σήμα και σκουπίδια μέσα, φταίνε μάλλον τα καλώδια.
+      if (lastRssi > -110)
+        Serial.printf("[LoRa] ΚΑΤΕΣΤΡΑΜΜΕΝΟ πακέτο (μήκος %d, RSSI %d) - έλεγξε τα καλώδια του SX1278\n",
+                      msg.length(), lastRssi);
     } else {
       lastLoRaRxAt = millis();
       Serial.printf("[LoRa RX %d dBm, SNR %.1f] %s\n", lastRssi, lastSnr, msg.c_str());
@@ -1214,9 +1245,9 @@ void loop() {
     lastStatus = millis();
     char p[256];
     snprintf(p, sizeof(p),
-      "{\"lora\":{\"water_pct\":%d,\"led\":\"%s\",\"rssi\":%d,\"snr\":%.1f},"
+      "{\"lora\":{\"water_pct\":%d,\"led\":\"%s\",\"motion\":\"%s\",\"rssi\":%d,\"snr\":%.1f},"
       "\"zigbee\":{\"flame\":\"%s\",\"led\":\"%s\",\"rgb\":[%u,%u,%u]}}",
-      waterPct, loraLedState ? "ON" : "OFF", lastRssi, lastSnr,
+      waterPct, loraLedState ? "ON" : "OFF", motionState ? "DETECTED" : "CLEAR", lastRssi, lastSnr,
       flameState ? "FIRE" : "OK", zbLedState ? "ON" : "OFF", rgbR, rgbG, rgbB);
     pub("status", p);
   }

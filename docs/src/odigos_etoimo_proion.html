@@ -54,7 +54,7 @@ svg text{font-family:-apple-system,"Segoe UI","Helvetica Neue",Arial,sans-serif}
 <h2>Τι είναι τι</h2>
 <table>
 <tr><th>Όνομα</th><th>Τι είναι, απλά</th></tr>
-<tr><td><b>Node A</b></td><td>Η πλακέτα με τους αισθητήρες: νερό, φλόγα, ποτενσιόμετρο και δύο κουμπιά. Δεν έχει WiFi και δεν θέλει καμία ρύθμιση.</td></tr>
+<tr><td><b>Node A</b></td><td>Η πλακέτα με τους αισθητήρες: νερό, κίνηση (PIR), ποτενσιόμετρο και δύο κουμπιά. Δεν έχει WiFi και δεν θέλει καμία ρύθμιση.</td></tr>
 <tr><td><b>Node B</b> (gateway)</td><td>Η πλακέτα με τα LED. Ακούει το Node A και στέλνει τα πάντα στο Home Assistant μέσω WiFi. <b>Μόνο αυτή ρυθμίζεται.</b></td></tr>
 <tr><td><b>MQTT server</b></td><td>Ο «ταχυδρόμος». Το Node B του δίνει τα μηνύματα και το Home Assistant τα παίρνει. Τρέχει μέσα στο Home Assistant και λέγεται <b>Mosquitto broker</b>.</td></tr>
 <tr><td><b>Λειτουργία ρύθμισης</b></td><td>Όταν το Node B δεν ξέρει ακόμα το WiFi σου, φτιάχνει ένα δικό του προσωρινό WiFi για να του το πεις.</td></tr>
@@ -143,7 +143,8 @@ svg text{font-family:-apple-system,"Segoe UI","Helvetica Neue",Arial,sans-serif}
 <tr><td><b>RGB LED</b></td><td><b>Λάμπα.</b> Άναμμα, σβήσιμο και επιλογή χρώματος.</td><td>Zigbee και Home Assistant</td></tr>
 <tr><td><b>Κουμπί LoRa</b>, <b>Κουμπί Zigbee</b></td><td>Δείχνουν <b>πότε πατήθηκε τελευταία φορά</b> το πραγματικό κουμπί στο Node A, π.χ. «πριν από 5 δευτερόλεπτα».</td><td>LoRa / Zigbee</td></tr>
 <tr><td><b>Πάτα το κουμπί LoRa</b>, <b>Πάτα το κουμπί Zigbee</b></td><td>Κουμπιά μέσα στο Home Assistant. Το <b>Press</b> κάνει ό,τι και το πραγματικό κουμπί: αλλάζει το LED.</td><td>Home Assistant</td></tr>
-<tr><td><b>Φλόγα</b></td><td>«Clear» = όλα καλά, «Detected» = φωτιά</td><td>Zigbee</td></tr>
+<tr><td><b>Κίνηση</b></td><td>«Detected» όσο ο αισθητήρας κίνησης (PIR) βλέπει κίνηση, «Clear» όταν ησυχάσει. Όσο υπάρχει κίνηση ανάβει και το LED alarm στο Node B.</td><td>LoRa</td></tr>
+<tr><td><b>Φλόγα</b></td><td>«Clear» = όλα καλά, «Detected» = φωτιά. Χρησιμοποιείται μόνο αν στη θέση του PIR έχεις τον αισθητήρα φλόγας.</td><td>Zigbee</td></tr>
 <tr><td><b>Χρώμα RGB</b></td><td>Το χρώμα του RGB LED ως κωδικός, π.χ. <code>#00ff08</code></td><td>Zigbee</td></tr>
 <tr><td><b>LoRa σήμα (RSSI)</b></td><td>Πόσο δυνατό φτάνει το σήμα LoRa. Κοντά στο 0 = δυνατό, κάτω από −110 = οριακό.</td><td>LoRa</td></tr>
 <tr><td><b>LoRa SNR</b></td><td>Πόσο «καθαρό» είναι το σήμα. Όσο μεγαλύτερο, τόσο καλύτερα.</td><td>LoRa</td></tr>
@@ -155,7 +156,7 @@ svg text{font-family:-apple-system,"Segoe UI","Helvetica Neue",Arial,sans-serif}
 <tr><td>Πατάω το κουμπί Zigbee</td><td>Το LED Zigbee ανάβει / σβήνει</td><td>«LED Zigbee» γίνεται On / Off, και το «Κουμπί Zigbee» γράφει «τώρα»</td></tr>
 <tr><td>Γυρνάω το ποτενσιόμετρο</td><td>Το RGB LED αλλάζει χρώμα</td><td>Αλλάζει ο κωδικός στο «Χρώμα RGB»</td></tr>
 <tr><td>Βάζω τον αισθητήρα νερού σε νερό</td><td>—</td><td>Το «Νερό» ανεβαίνει (ενημερώνεται κάθε 5 δευτερόλεπτα)</td></tr>
-<tr><td>Πλησιάζω αναπτήρα στον αισθητήρα φλόγας</td><td>Ανάβει το alarm</td><td>Η «Φλόγα» γίνεται «Detected»</td></tr></table>
+<tr><td>Κουνάω το χέρι μπροστά από τον αισθητήρα κίνησης</td><td>Ανάβει το LED alarm, και σβήνει λίγα δευτερόλεπτα αφού μείνω ακίνητος</td><td>Η «Κίνηση» γίνεται «Detected» και μετά «Clear»</td></tr></table>
 
 <h3>Ελέγχω τα LED από το Home Assistant</h3>
 <p>Στη σελίδα της συσκευής, στο πλαίσιο <b>Controls</b>, υπάρχουν δύο διακόπτες, μία λάμπα και δύο κουμπιά. Στο πλαίσιο <b>Events</b> φαίνεται πότε πατήθηκαν τα πραγματικά κουμπιά.</p>

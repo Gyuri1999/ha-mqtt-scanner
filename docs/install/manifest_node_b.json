@@ -1,6 +1,6 @@
 {
  "name": "LoRa Zigbee · Node B (gateway)",
- "version": "2.2.3",
+ "version": "2.3.1",
  "new_install_prompt_erase": true,
  "builds": [
   {

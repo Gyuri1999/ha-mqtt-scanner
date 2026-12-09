@@ -9,6 +9,7 @@
 //
 //    LoRa (SX1278, 433 MHz) — μεγάλη εμβέλεια, λίγα δεδομένα
 //      • Αισθητήρας νερού  -> στέλνεται κάθε 5 δευτερόλεπτα
+//      • Αισθητήρας κίνησης (PIR, αν USE_PIR 1) -> "κίνηση" / "ησυχία"
 //      • Κουμπί "LoRa"     -> στέλνει εντολή, το Node B αλλάζει το LED_LORA
 //
 //    Zigbee (IEEE 802.15.4, 2.4 GHz, ενσωματωμένο στο ESP32-C6)
@@ -57,7 +58,13 @@
 #define LORA_NSS  18     // Chip select (επιλογή του SX1278 στο SPI)
 #define LORA_RST  19     // Reset του SX1278
 #define LORA_DIO0 20     // Interrupt: "τελείωσε η αποστολή / ήρθε πακέτο"
-#define LORA_FREQ  433E6  // Συχνότητα: το SX1278 δουλεύει στα 433 MHz
+// Κανάλι μέσα στη ζώνη των 433 MHz (433.05 - 434.79 MHz). ΔΕΝ είναι το συνηθισμένο
+// 433.0: στις δοκιμές υπήρχε άλλη συσκευή LoRa στο εργαστήριο στο ίδιο κανάλι, και
+// τα πακέτα της μπλέκονταν με τα δικά μας. Ίδια τιμή και στους δύο κόμβους!
+#define LORA_FREQ  434.4E6
+// "Κωδικός δικτύου" του LoRa: ο δέκτης αγνοεί πακέτα με άλλον κωδικό. Το 0x34 που
+// είχαμε είναι ο ΔΗΜΟΣΙΟΣ κωδικός του LoRaWAN (τον χρησιμοποιούν πολλοί). Ίδιος και στους δύο!
+#define LORA_SYNC  0x5A
 
 // ---------------------------------------------------------------------
 //  PINS: αισθητήρες και κουμπιά — DFRobot Gravity (καλώδιο 3 ποδιών)
@@ -69,6 +76,16 @@
 #define WATER_PIN  4    // Gravity Analog Water Sensor           (A)
 #define POT_PIN    5    // Gravity Analog Rotation Potentiometer (A)
 #define FLAME_PIN  6    // Gravity Analog Flame Sensor           (A)
+
+// ---------------------------------------------------------------------
+//  ΑΙΣΘΗΤΗΡΑΣ ΚΙΝΗΣΗΣ (PIR) ΣΤΗ ΘΕΣΗ ΤΟΥ FLAME SENSOR
+// ---------------------------------------------------------------------
+//   1 = στο GPIO 6 είναι ένας Gravity Digital PIR (ψηφιακός: HIGH όταν
+//       βλέπει κίνηση). Η κίνηση στέλνεται με LoRa.
+//   0 = στο GPIO 6 είναι ο αναλογικός flame sensor, όπως στην αρχική
+//       άσκηση. Η φλόγα στέλνεται με Zigbee.
+#define USE_PIR    1
+#define PIR_PIN    6    // Gravity Digital PIR Motion Sensor     (D)
 #define BTN_LORA   2    // Gravity Digital Push Button           (D)
 #define BTN_ZB     3    // Gravity Digital Push Button           (D)
 
@@ -184,7 +201,7 @@ bool beginLoRa() {
     if (!LoRa.begin(LORA_FREQ)) return false;
     Serial.println("LoRa: τα NSS/RST είναι ανάποδα συνδεδεμένα (19/18) - προσαρμόστηκα");
   }
-  LoRa.setSyncWord(0x34);          // "Κωδικός δικτύου": αγνοεί ξένα πακέτα LoRa
+  LoRa.setSyncWord(LORA_SYNC);          // "Κωδικός δικτύου": αγνοεί ξένα πακέτα LoRa
   // Spreading Factor (SF7-12): μεγαλύτερο = πιο μακριά αλλά πιο αργά.
   // Κάθε βήμα προς τα πάνω ΔΙΠΛΑΣΙΑΖΕΙ τον χρόνο που το πακέτο είναι "στον
   // αέρα". Με SF9 ένα πακέτο κουμπιού ήθελε ~0.30 s, και το LED άναβε με
@@ -335,6 +352,9 @@ void setup() {
   Serial.printf("\nNode A %s\n", nodeId);
 
   // ---- Είσοδοι ----
+#if USE_PIR
+  pinMode(PIR_PIN, INPUT);           // ο Gravity PIR δίνει μόνος του καθαρό HIGH / LOW
+#endif
   // Τα Gravity κουμπιά έχουν δική τους αντίσταση -> απλό INPUT.
   // Οι αναλογικοί αισθητήρες (νερό, pot, φλόγα) δεν θέλουν pinMode.
   pinMode(BTN_LORA, BTN_MODE);
@@ -397,7 +417,9 @@ void loop() {
   static uint32_t lastFlameDbg = 0;
   if (now - lastFlameDbg > 2000) {
     lastFlameDbg = now;
+#if !USE_PIR
     Serial.printf("[FLAME] raw=%d (όριο %d)\n", analogRead(FLAME_PIN), FLAME_THRESHOLD);
+#endif
     Serial.printf("[POT] raw=%d (hue %d)\n", analogRead(POT_PIN), analogRead(POT_PIN) >> 4);
   }
 
@@ -447,6 +469,38 @@ void loop() {
     }
   }
 
+#if USE_PIR
+  // ---- Αισθητήρας κίνησης (PIR): στέλνει "κίνηση" / "ησυχία" με LoRa ----
+  //  Ο PIR κρατάει το HIGH για ~2 s μετά την τελευταία κίνηση. Στέλνουμε:
+  //    α) μόλις ΑΛΛΑΞΕΙ η κατάσταση (αφού μείνει ίδια για 100 ms, για να
+  //       μη μετράμε στιγμιαίες αιχμές),
+  //    β) κάθε 30 s έτσι κι αλλιώς, ώστε αν χάθηκε κάποιο πακέτο ή έκανε
+  //       restart το Node B να διορθωθεί μόνο του.
+  //  Όπως και το κουμπί, κάθε μήνυμα φεύγει ΔΥΟ φορές. Εδώ δεν χρειάζεται
+  //  αύξων αριθμός: το μήνυμα λέει κατάσταση ("m":1 ή 0), και το να τη
+  //  λάβεις δύο φορές δεν αλλάζει τίποτα.
+  static int      pirSent      = -1;       // τελευταία κατάσταση που στάλθηκε
+  static int      pirSeen      = -1;       // τελευταία μέτρηση
+  static uint32_t pirSeenAt    = 0;        // από πότε έχει αυτή την τιμή
+  static uint32_t pirSentAt    = 0;
+  static uint8_t  pirSendsLeft = 0;
+  static uint32_t pirNextAt    = 0;
+  static char     pirMsg[64];
+  int pir = digitalRead(PIR_PIN) ? 1 : 0;
+  if (pir != pirSeen) { pirSeen = pir; pirSeenAt = now; }
+  if ((pirSeen != pirSent && now - pirSeenAt >= 100) || now - pirSentAt > 30000) {
+    pirSent   = pirSeen;
+    pirSentAt = now;
+    snprintf(pirMsg, sizeof(pirMsg), "{\"type\":\"pir\",\"id\":\"%s\",\"m\":%d}", nodeId, pirSent);
+    pirSendsLeft = 2;
+    pirNextAt    = now;
+  }
+  if (pirSendsLeft > 0 && btnSendsLeft == 0 && now >= pirNextAt) {   // το κουμπί έχει προτεραιότητα
+    if (sendLoRa(pirMsg, true)) { pirSendsLeft--; pirNextAt = now + 150; }
+    else                        pirNextAt = now + 40;
+  }
+#endif
+
   // ================================================================
   //  ΜΕΡΟΣ 2: Zigbee
   // ================================================================
@@ -476,7 +530,11 @@ void loop() {
   //  μήνυμα ή αν το Node B έκανε restart).
   static int      lastFlame   = -1;
   static uint32_t lastFlameTx = 0;
+#if USE_PIR
+  int flame = 0;                           // στο GPIO 6 είναι ο PIR: δεν υπάρχει flame sensor
+#else
   int flame = readFlame(lastFlame == 1);   // αναλογική ανάγνωση με υστέρηση
+#endif
 
   // Η φλόγα ΤΡΕΜΟΠΑΙΖΕΙ: η μέτρηση πέφτει στιγμιαία κάτω από το όριο
   // πολλές φορές το δευτερόλεπτο. Χωρίς προστασία, το alarm θα αναβόσβηνε
@@ -490,7 +548,9 @@ void loop() {
   if (flame != lastFlame || now - lastFlameTx > 30000) {
     lastFlame   = flame;
     lastFlameTx = now;
+#if !USE_PIR
     Serial.printf("[ZB TX] flame = %s\n", flame ? "ΦΩΤΙΑ" : "OK");
+#endif
     if (flame) zbSwitch.lightOn(EP_B_FLAME, nodeB_addr);
     else       zbSwitch.lightOff(EP_B_FLAME, nodeB_addr);
 

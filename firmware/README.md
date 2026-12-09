@@ -32,7 +32,7 @@
 | αλλάξω ρυθμίσεις | `http://<IP της πλακέτας>/setup` |
 | ξεκινήσω από την αρχή | κράτα το κουμπί **BOOT** 5 s (ή `factory` στο Serial Monitor) |
 
-Μόλις συνδεθεί στον MQTT server, το Node B δηλώνει μόνο του τη συσκευή «LoRa Zigbee Gateway XXXX» και 14 οντότητες στο Home Assistant (MQTT Discovery). Τα κουμπιά του Node A εμφανίζονται ως γεγονότα (`home/lora/button`, `home/zigbee/button`), και υπάρχουν δύο κουμπιά μέσα στο Home Assistant που τα «πατάνε» (`home/cmd/lora_btn`, `home/cmd/zb_btn`). Τα δύο LED είναι διακόπτες και το RGB λάμπα με χρώμα: το Home Assistant γράφει `ON`/`OFF` στα `home/cmd/lora_led`, `home/cmd/zb_led` και JSON στο `home/cmd/rgb`, και το Node B τα εκτελεί. Το HTML των σελίδων είναι στο `node_b_gateway/portal.h`.
+Μόλις συνδεθεί στον MQTT server, το Node B δηλώνει μόνο του τη συσκευή «LoRa Zigbee Gateway XXXX» και 15 οντότητες στο Home Assistant (MQTT Discovery). Τα κουμπιά του Node A εμφανίζονται ως γεγονότα (`home/lora/button`, `home/zigbee/button`), και υπάρχουν δύο κουμπιά μέσα στο Home Assistant που τα «πατάνε» (`home/cmd/lora_btn`, `home/cmd/zb_btn`). Τα δύο LED είναι διακόπτες και το RGB λάμπα με χρώμα: το Home Assistant γράφει `ON`/`OFF` στα `home/cmd/lora_led`, `home/cmd/zb_led` και JSON στο `home/cmd/rgb`, και το Node B τα εκτελεί. Το HTML των σελίδων είναι στο `node_b_gateway/portal.h`.
 
 Έτοιμα μεταγλωττισμένα αρχεία για φόρτωμα από τον browser υπάρχουν στο `docs/install/`. Αναλυτικός οδηγός: `docs/odigos_etoimo_proion.pdf`.
 
@@ -48,6 +48,8 @@
 | Διακόπτης | Αρχείο | Τιμές |
 |---|---|---|
 | `USE_ZIGBEE` | Node B | `1` = LoRa + Zigbee (κανονικά). `0` = μόνο LoRa (τότε Zigbee mode = Disabled) |
+| `USE_PIR` | Node A | `1` = στο GPIO 6 είναι ψηφιακός αισθητήρας κίνησης (PIR), η κίνηση στέλνεται με LoRa και εμφανίζεται στο Home Assistant ως «Κίνηση». `0` = αναλογικός flame sensor, όπως στην αρχική άσκηση (με Zigbee) |
+| `LORA_FREQ`, `LORA_SYNC` | και τα δύο | Κανάλι 434,4 MHz και κωδικός δικτύου `0x5A`. Ίδια και στους δύο κόμβους. Άλλαξέ τα αν υπάρχει άλλο κιτ LoRa κοντά |
 | `BTN_TO_GND` | Node A | `0` = κουμπιά Gravity (breadboard). `1` = κουμπιά προς GND, όπως στο PCB |
 | `RGB_COMMON_ANODE` | Node B | `false` = RGB κοινής καθόδου. `true` = κοινής ανόδου |
 | `LORA_NSS`, `LORA_RST` | και τα δύο | GPIO 18 και 19. Αν τα έχεις συνδέσει ανάποδα, ο κώδικας το βρίσκει μόνος του |
