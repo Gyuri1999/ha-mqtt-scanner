@@ -65,3 +65,16 @@ python3 src/make_schematic.py src/schematic.html
 ```
 python3 src/make_enclosure.py .          # θέλει: pip install manifold3d numpy matplotlib
 ```
+
+
+## Αρχεία κατασκευής (JLCPCB)
+
+`pcb/carrier_lora_zigbee_JLCPCB.zip`: τα Gerber και οι τρύπες, έτοιμα για ανέβασμα στο JLCPCB. Οδηγίες παραγγελίας και λίστα εξαρτημάτων: `pcb/gerber_jlcpcb/README.md`. Προεπισκόπηση: `pcb/gerber_proepiskopisi.png`.
+
+Βγαίνουν από το .brd με:
+
+```
+python3 pcb/src/make_gerber.py pcb/carrier_lora_zigbee.brd pcb/gerber_jlcpcb    # θέλει: pip install shapely matplotlib
+```
+
+Το script κάνει και δικούς του ελέγχους: απόσταση γείωσης από άλλα δίκτυα (0,3 mm), απόσταση από την άκρη, και ότι όλη η γείωση είναι ενωμένη.

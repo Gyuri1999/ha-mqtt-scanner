@@ -3,7 +3,7 @@
 <text x="60" y="34" font-size="19" font-weight="700" fill="#1f2933">Πλακέτα-βάση LoRa + Zigbee: χαλκός και τρύπες (όψη από πάνω)</text>
 <text x="60" y="54" font-size="11.5" fill="#52606d">118 × 50 mm · 2 στρώσεις · ίδιο PCB για Node A και Node B · πρόχειρο σχέδιο, θέλει DRC στο Fusion πριν την κατασκευή</text>
 <rect x="60.0" y="140.0" width="1295.58" height="550.0" rx="27.5" fill="#1d6b3c" stroke="#0f3d22" stroke-width="2"/>
-<polyline points="143.8,159.1 121.6,181.8 121.6,438.1 135.9,452.5 765.3,452.5 786.4,452.5 842.3,452.5 842.3,340.8 842.3,243.0 814.4,243.0" fill="none" stroke="#74b9ff" stroke-width="4.4" stroke-linejoin="round" stroke-linecap="round" opacity="0.85" stroke-dasharray="7 4"/>
+<polyline points="143.8,159.1 121.6,181.8 121.6,438.1 135.9,452.5 765.3,452.5 786.4,452.5 842.3,452.5 842.3,431.5 842.3,243.0 814.4,243.0" fill="none" stroke="#74b9ff" stroke-width="4.4" stroke-linejoin="round" stroke-linecap="round" opacity="0.85" stroke-dasharray="7 4"/>
 <polyline points="730.6,354.7 814.4,270.9" fill="none" stroke="#74b9ff" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" opacity="0.85" stroke-dasharray="7 4"/>
 <polyline points="311.5,215.0 325.4,201.0 1122.4,201.0 1165.8,244.5" fill="none" stroke="#74b9ff" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" opacity="0.85" stroke-dasharray="7 4"/>
 <polyline points="311.5,243.0 325.4,229.0 1135.6,229.0 1135.6,456.2 1165.8,486.5" fill="none" stroke="#74b9ff" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" opacity="0.85" stroke-dasharray="7 4"/>
@@ -390,10 +390,10 @@
 <circle cx="786.4" cy="452.5" r="5.5" fill="#1a1a1a"/>
 <circle cx="786.4" cy="480.4" r="9.3" fill="#e1b12c" stroke="#7d6608" stroke-width="1"/>
 <circle cx="786.4" cy="480.4" r="5.5" fill="#1a1a1a"/>
-<circle cx="842.3" cy="340.8" r="9.3" fill="#e1b12c" stroke="#7d6608" stroke-width="1"/>
-<circle cx="842.3" cy="340.8" r="5.5" fill="#1a1a1a"/>
-<circle cx="870.3" cy="340.8" r="9.3" fill="#e1b12c" stroke="#7d6608" stroke-width="1"/>
-<circle cx="870.3" cy="340.8" r="5.5" fill="#1a1a1a"/>
+<circle cx="842.3" cy="431.5" r="9.3" fill="#e1b12c" stroke="#7d6608" stroke-width="1"/>
+<circle cx="842.3" cy="431.5" r="5.5" fill="#1a1a1a"/>
+<circle cx="870.3" cy="431.5" r="9.3" fill="#e1b12c" stroke="#7d6608" stroke-width="1"/>
+<circle cx="870.3" cy="431.5" r="5.5" fill="#1a1a1a"/>
 <rect x="1141.6" y="232.4" width="48.4" height="24.2" rx="12.1" fill="#e1b12c" stroke="#7d6608" stroke-width="1"/>
 <circle cx="1165.8" cy="244.5" r="5.5" fill="#1a1a1a"/>
 <rect x="1279.1" y="232.4" width="48.4" height="24.2" rx="12.1" fill="#e1b12c" stroke="#7d6608" stroke-width="1"/>
@@ -486,7 +486,7 @@
 <text x="1096.0" y="511.4" font-size="8.5" text-anchor="start" fill="#ffffff" font-weight="700" stroke="#1d6b3c" stroke-width="3" paint-order="stroke" stroke-linejoin="round">D1</text>
 <text x="1096.0" y="535.3" font-size="7.5" text-anchor="start" fill="#ffffff" font-weight="400" stroke="#1d6b3c" stroke-width="3" paint-order="stroke" stroke-linejoin="round">RGB</text>
 <text x="786.4" y="510.2" font-size="8" text-anchor="middle" fill="#ffffff" font-weight="700" stroke="#1d6b3c" stroke-width="3" paint-order="stroke" stroke-linejoin="round">C1</text>
-<text x="889.2" y="323.2" font-size="8" text-anchor="start" fill="#ffffff" font-weight="700" stroke="#1d6b3c" stroke-width="3" paint-order="stroke" stroke-linejoin="round">C2</text>
+<text x="889.2" y="422.2" font-size="8" text-anchor="start" fill="#ffffff" font-weight="700" stroke="#1d6b3c" stroke-width="3" paint-order="stroke" stroke-linejoin="round">C2</text>
 <text x="1234.6" y="187.0" font-size="8.5" text-anchor="middle" fill="#ffffff" font-weight="700" stroke="#1d6b3c" stroke-width="3" paint-order="stroke" stroke-linejoin="round">SW1  κουμπί LoRa</text>
 <text x="1234.6" y="429.0" font-size="8.5" text-anchor="middle" fill="#ffffff" font-weight="700" stroke="#1d6b3c" stroke-width="3" paint-order="stroke" stroke-linejoin="round">SW2  κουμπί Zigbee</text>
 <line x1="60" y1="752.0" x2="98" y2="752.0" stroke="#f6c453" stroke-width="5" stroke-linecap="round" />

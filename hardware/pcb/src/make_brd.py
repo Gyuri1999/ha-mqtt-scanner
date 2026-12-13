@@ -51,7 +51,7 @@ elements += [(ref, "HDR_1X4", lab, round(x0 + 3.81, 2), D.PWR_Y) for ref, net, x
 _old = len(elements)
 elements += [("J_PWR", "HDR_1X2", "5V", 11.43, 3.81), ("JP1", "HDR_2X3", "RGB", 53.34, 13.97),
              ("R1", "RES_7MM62", "220", 62.23, 20.32), ("R2", "RES_7MM62", "220", 62.23, 16.51), ("R3", "RES_7MM62", "220", 62.23, 12.70),
-             ("D1", "LED_RGB_5MM", "RGB", 72.39, 16.51), ("C1", "CAP_2MM54_V", "10u", 48.26, 20.32), ("C2", "CAP_2MM54_H", "100n", 54.61, 31.75)]
+             ("D1", "LED_RGB_5MM", "RGB", 72.39, 16.51), ("C1", "CAP_2MM54_V", "10u", 48.26, 20.32), ("C2", "CAP_2MM54_H", "100n", 54.61, 23.50)]
 elements += [(ref, "TACT_12X12_TH", "12x12", cx, cy) for ref, (cx, cy, net) in D.SW.items()]
 elements = elements[:_old] + [(n, pk, val, D.fx(x), y) for n, pk, val, x, y in elements[_old:]]
 

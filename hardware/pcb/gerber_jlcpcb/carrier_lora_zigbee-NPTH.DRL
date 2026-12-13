@@ -1,0 +1,13 @@
+M48
+; NON-PLATED holes, thesis-lora-zigbee make_gerber.py
+FMAT,2
+METRIC,TZ
+T1C3.200
+%
+T1
+X3.500Y3.500
+X3.000Y47.500
+X114.280Y3.500
+X114.280Y46.500
+T0
+M30
